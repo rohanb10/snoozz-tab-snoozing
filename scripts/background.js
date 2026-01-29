@@ -112,8 +112,6 @@ async function setUpContextMenus(cachedMenus) {
 			...(getBrowser() === 'firefox') ? {icons: {32: `../icons/${o}.png`}} : {}
 		});
 	}
-	chrome.contextMenus.onClicked.addListener(snoozeInBackground);
-	if (getBrowser() === 'firefox') chrome.contextMenus.onShown.addListener(contextMenuUpdater);
 }
 if (chrome.commands) chrome.commands.onCommand.addListener(async (command, tab) => {
 	if (command === 'nap-room') return openExtensionTab('/html/nap-room.html');
@@ -195,8 +193,6 @@ async function init() {
 
 chrome.runtime.onInstalled.addListener(async details => {
 	setUpExtension();
-	if (chrome.runtime.setUninstallURL) chrome.runtime.setUninstallURL('https://snoozz.me/bye');
-	if (details && details.reason && details.reason == 'install') await new Promise(r => chrome.tabs.create({url: 'https://snoozz.me/hello', active: true}, r));
 	if (details && details.reason && details.reason == 'update' && details.previousVersion && details.previousVersion != chrome.runtime.getManifest().version) {
 		if (chrome.runtime.getManifest().version.search(/^\d{1,3}(\.\d{1,3}){1,2}$/) !== 0) return;		// skip if minor version
 		await new Promise(r => chrome.storage.local.set({'updated': true}, r));
@@ -207,10 +203,14 @@ chrome.runtime.onStartup.addListener(init);
 chrome.alarms.onAlarm.addListener(async a => { if (a.name === 'wakeUpTabs') await wakeUpTask()});
 if (chrome.idle) chrome.idle.onStateChanged.addListener(async s => {
 	if (s === 'active' || getBrowser() === 'firefox') {
-		if (navigator && navigator.onLine === false) {
-			window.addEventListener('online', async _ => {await wakeUpTask()}, {once: true});
+		if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+			self.addEventListener('online', async _ => {await wakeUpTask()}, {once: true});
 		} else {
-			await wakeUpTask();	
+			await wakeUpTask();
 		}
 	}
 });
+
+// MV3: Register event listeners at top level (must be synchronous on service worker startup)
+chrome.contextMenus.onClicked.addListener(snoozeInBackground);
+if (getBrowser() === 'firefox') chrome.contextMenus.onShown.addListener(contextMenuUpdater);

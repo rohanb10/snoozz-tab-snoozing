@@ -3,16 +3,16 @@
 	"short_name": "Snoozz",
 	"description": "Declutter your browser by snoozing tabs and windows until you actually need them.",
 	"version": "2.5.1",
-	
+
 	"icons": {
 		"128": "icons/ext-icon-128.png",
 		"48": "icons/ext-icon-48.png",
 		"32": "icons/ext-icon-32.png",
 		"16": "icons/ext-icon-16.png"
 	},
-	"manifest_version": 2,
+	"manifest_version": 3,
 
-	"browser_action": {
+	"action": {
 		"default_popup": "html/popup.html"
 	},
 	"author": "Rohan Bhansali",
@@ -20,19 +20,17 @@
 		"page": "html/settings.html",
 		"open_in_tab": true
 	},
-	
+
 	"background": {
-		"scripts": ["scripts/dayjs.min.js", "scripts/common.js", "scripts/poll.js", "scripts/background.js"]
+		"service_worker": "scripts/service-worker.js"
 	},
 	"offline_enabled": true,
 
 	"permissions": ["alarms", "contextMenus", "idle", "notifications", "storage", "tabs"],
 
-	"web_accessible_resources": ["html/settings.html"],
-
-	"content_scripts": [{
-		"matches": ["https://*.snoozz.me/*"],
-		"js": ["scripts/snoozz.me.js"]
+	"web_accessible_resources": [{
+		"resources": ["html/settings.html"],
+		"matches": ["<all_urls>"]
 	}],
 
 	"commands": {
