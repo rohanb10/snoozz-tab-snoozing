@@ -10,6 +10,21 @@ const TIME_OPTION_LABELS = {
 	'week': 'Next Week',
 	'month': 'Next Month',
 };
+const RELATIVE_PRESET_UNIT_OPTIONS = [
+	{value: 'minute', label: 'Minutes'},
+	{value: 'hour', label: 'Hours'},
+	{value: 'day', label: 'Days'},
+	{value: 'week', label: 'Weeks'},
+	{value: 'month', label: 'Months'},
+	{value: 'year', label: 'Years'},
+];
+
+function createCustomPresetId(existing = []) {
+	var id;
+	do { id = `${CUSTOM_PRESET_PREFIX}${Math.random().toString(36).slice(2, 8)}`; }
+	while (existing.includes(id));
+	return id;
+}
 
 async function initialize() {
 	document.querySelector('.nap-room').addEventListener('keyup', e => {if (e.which === 13) openExtensionTab('/html/nap-room.html')})
@@ -103,6 +118,10 @@ function addListeners() {
 
 	document.getElementById('reset').addEventListener('click', resetSettings);
 	document.getElementById('reset').onkeyup = e => {if (e.which === 13) resetSettings()}
+	document.getElementById('add-preset').addEventListener('click', addCustomPreset);
+	document.getElementById('add-preset').onkeyup = e => {if (e.which === 13) addCustomPreset()}
+	document.getElementById('reset-presets').addEventListener('click', resetPresetSettings);
+	document.getElementById('reset-presets').onkeyup = e => {if (e.which === 13) resetPresetSettings()}
 
 	document.querySelector('code').addEventListener('click', _ => {
 		clipboard('about:addons')
@@ -115,7 +134,8 @@ function renderTimeOptions(storage) {
 	var list = document.getElementById('time-options-list');
 	if (!list) return;
 	storage = upgradeSettings(storage || {});
-	var order = normalizeChoiceOrder(storage.choiceOrder);
+	var order = normalizeChoiceOrder(storage.choiceOrder, false);
+	if (!order.length) order = cloneChoiceOrderDefaults();
 	var choiceSettings = storage.choiceSettings || {};
 	list.innerText = '';
 
@@ -148,11 +168,35 @@ function renderTimeOptions(storage) {
 
 	order.forEach((choice, index) => {
 		var row = wrapInDiv({className: 'time-option-row', 'data-choice': choice});
-		var title = wrapInDiv({className: 'time-option-title', innerText: TIME_OPTION_LABELS[choice] || choice});
 		var controls = wrapInDiv({className: 'time-option-controls'});
 		var setting = getChoiceSetting(choiceSettings[choice], choice);
+		var isBuiltIn = isBuiltInChoice(choice);
+		var title = wrapInDiv({className: 'time-option-title'});
+		if (isBuiltIn) {
+			title.innerText = TIME_OPTION_LABELS[choice] || choice;
+		} else {
+			var titleInput = Object.assign(document.createElement('input'), {type: 'text', className: 'preset-label', value: setting.label});
+			titleInput.addEventListener('change', save);
+			title.append(titleInput);
+		}
 
-		if (choice === 'startup') {
+		if (!isBuiltIn) {
+			var relativeAmount = Object.assign(document.createElement('input'), {
+				type: 'number',
+				min: '1',
+				step: '1',
+				value: setting.amount,
+				className: 'relative-amount'
+			});
+			var relativeUnit = Object.assign(document.createElement('select'), {className: 'relative-unit'});
+			RELATIVE_PRESET_UNIT_OPTIONS.forEach(unit => relativeUnit.append(Object.assign(document.createElement('option'), {
+				value: unit.value,
+				innerText: unit.label,
+				selected: setting.unit === unit.value
+			})));
+			relativeAmount.addEventListener('change', save);
+			controls.append(wrapInDiv({innerText: 'In'}), relativeAmount, wrapInDiv({className: 'select-wrapper'}, relativeUnit));
+		} else if (choice === 'startup') {
 			controls.append(wrapInDiv({innerText: 'Uses browser launch'}));
 		} else if (choice === 'in-an-hour') {
 			var minutes = Object.assign(document.createElement('input'), {
@@ -184,8 +228,17 @@ function renderTimeOptions(storage) {
 			controls.append(wrapInDiv({className: 'select-wrapper'}, anchor), customTime);
 		}
 
+		var moveTop = Object.assign(document.createElement('button'), {type: 'button', className: 'order-btn top', innerText: 'Top', disabled: index === 0});
 		var moveUp = Object.assign(document.createElement('button'), {type: 'button', className: 'order-btn up', innerText: 'Up', disabled: index === 0});
 		var moveDown = Object.assign(document.createElement('button'), {type: 'button', className: 'order-btn down', innerText: 'Down', disabled: index === order.length - 1});
+		var moveBottom = Object.assign(document.createElement('button'), {type: 'button', className: 'order-btn bottom', innerText: 'Bottom', disabled: index === order.length - 1});
+		var remove = Object.assign(document.createElement('button'), {type: 'button', className: 'order-btn delete', innerText: 'Delete'});
+		moveTop.addEventListener('click', async _ => {
+			if (!row.previousElementSibling) return;
+			row.parentNode.prepend(row);
+			updateTimeOptionButtons();
+			await save();
+		});
 		moveUp.addEventListener('click', async _ => {
 			var prev = row.previousElementSibling;
 			if (!prev) return;
@@ -200,19 +253,35 @@ function renderTimeOptions(storage) {
 			updateTimeOptionButtons();
 			await save();
 		});
-		var orderBtns = wrapInDiv({className: 'order-buttons'}, moveUp, moveDown);
+		moveBottom.addEventListener('click', async _ => {
+			if (!row.nextElementSibling) return;
+			row.parentNode.append(row);
+			updateTimeOptionButtons();
+			await save();
+		});
+		remove.addEventListener('click', async _ => {
+			row.remove();
+			updateTimeOptionButtons();
+			await save();
+		});
+		var orderBtns = wrapInDiv({className: 'order-buttons'}, moveTop, moveUp, moveDown, moveBottom, remove);
 		row.append(wrapInDiv({className: 'time-option-main'}, title, controls), orderBtns);
 		list.append(row);
 	});
+	updateTimeOptionButtons();
 }
 
 function updateTimeOptionButtons() {
-	var rows = Array.from(document.querySelectorAll('.time-option-row'));
+	var rows = Array.from(document.querySelectorAll('#time-options-list .time-option-row'));
 	rows.forEach((row, i) => {
+		var top = row.querySelector('.order-btn.top');
 		var up = row.querySelector('.order-btn.up');
 		var down = row.querySelector('.order-btn.down');
+		var bottom = row.querySelector('.order-btn.bottom');
+		if (top) top.disabled = i === 0;
 		if (up) up.disabled = i === 0;
 		if (down) down.disabled = i === rows.length - 1;
+		if (bottom) bottom.disabled = i === rows.length - 1;
 	});
 }
 
@@ -222,6 +291,15 @@ function collectTimeOptionSettings() {
 	var choiceSettings = {};
 	rows.forEach(row => {
 		var key = row.getAttribute('data-choice');
+		if (!isBuiltInChoice(key)) {
+			choiceSettings[key] = normalizeCustomPresetSetting({
+				kind: 'relative',
+				label: row.querySelector('input.preset-label').value,
+				amount: parseInt(row.querySelector('input.relative-amount').value),
+				unit: row.querySelector('select.relative-unit').value,
+			});
+			return;
+		}
 		if (key === 'startup') {
 			choiceSettings[key] = {anchor: 'now'};
 			return;
@@ -241,6 +319,33 @@ function collectTimeOptionSettings() {
 		}
 	});
 	return {choiceOrder, choiceSettings};
+}
+
+async function addCustomPreset() {
+	var current = collectTimeOptionSettings();
+	var id = createCustomPresetId(current.choiceOrder);
+	current.choiceOrder.push(id);
+	current.choiceSettings[id] = normalizeCustomPresetSetting({label: 'New Preset', amount: 2, unit: 'day'});
+	var storage = upgradeSettings({
+		morning: [parseInt(document.getElementById('morning_h').value), parseInt(document.getElementById('morning_m').value)],
+		evening: [parseInt(document.getElementById('evening_h').value), parseInt(document.getElementById('evening_m').value)],
+		choiceOrder: current.choiceOrder,
+		choiceSettings: current.choiceSettings,
+	});
+	renderTimeOptions(storage);
+	await save();
+}
+
+async function resetPresetSettings() {
+	if (!confirm('Reset all preset options to defaults?')) return;
+	var storage = upgradeSettings({
+		morning: [parseInt(document.getElementById('morning_h').value), parseInt(document.getElementById('morning_m').value)],
+		evening: [parseInt(document.getElementById('evening_h').value), parseInt(document.getElementById('evening_m').value)],
+		choiceOrder: cloneChoiceOrderDefaults(),
+		choiceSettings: cloneChoiceSettingsDefaults(),
+	});
+	renderTimeOptions(storage);
+	await save();
 }
 
 async function save(e) {

@@ -171,7 +171,8 @@ async function buildChoices() {
 	var choices = await getChoices();
 	colorList = gradientSteps('#F3B845', '#DF4E76', Math.ceil(Object.keys(choices).length / 2) + 1);
 	document.querySelector('.section.choices').append(...(Object.entries(choices).map(([name, o], i) => {
-		var icon = Object.assign(document.createElement('img'), {src: `../icons/${iconTheme}/${name}.png`});
+		var iconName = isBuiltInChoice(name) ? name : 'custom';
+		var icon = Object.assign(document.createElement('img'), {src: `../icons/${iconTheme}/${iconName}.png`});
 		var label = wrapInDiv({classList: 'label'}, wrapInDiv({className: 'text', innerText: o.label}));
 		var date = wrapInDiv({classList: 'date', innerText: o.timeString});
 		var time = wrapInDiv({classList: 'time', innerText: dayjs(o.time).format(getHourFormat(dayjs(o.time).minute() !== 0))});

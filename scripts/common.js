@@ -483,7 +483,23 @@ async function getChoices(which) {
 			menuLabel: 'for a month'
 		},
 	}
-	var order = normalizeChoiceOrder(config.choiceOrder);
+	Object.entries(choiceSettings).forEach(([key, raw]) => {
+		if (all[key] || !isCustomPreset(key)) return;
+		var preset = normalizeCustomPresetSetting(raw);
+		var time = NOW.add(preset.amount, preset.unit);
+		all[key] = {
+			label: preset.label,
+			repeatLabel: '',
+			time,
+			timeString: time.dayOfYear() === NOW.dayOfYear() && time.year() === NOW.year() ? 'Today' : time.format('ddd, D MMM'),
+			repeatTime: '',
+			repeatTimeString: '',
+			menuLabel: `for ${preset.amount} ${preset.unit}${preset.amount === 1 ? '' : 's'}`,
+			repeatDisabled: true,
+		};
+	});
+	var order = normalizeChoiceOrder(config.choiceOrder, false);
+	if (!Array.isArray(config.choiceOrder)) order = cloneChoiceOrderDefaults();
 	var ordered = {};
 	order.forEach(key => {
 		if (all[key]) ordered[key] = all[key];
@@ -609,6 +625,8 @@ var SIZES = {
 }
 
 const CHOICE_ORDER_DEFAULT = ['startup', 'in-an-hour', 'today-morning', 'today-evening', 'tom-morning', 'tom-evening', 'weekend', 'monday', 'week', 'month'];
+const CUSTOM_PRESET_PREFIX = 'custom-';
+const RELATIVE_PRESET_UNITS = ['minute', 'hour', 'day', 'week', 'month', 'year'];
 const CHOICE_SETTINGS_DEFAULT = {
 	'startup': {anchor: 'now'},
 	'in-an-hour': {anchor: 'now', minutes: 60},
@@ -624,6 +642,8 @@ const CHOICE_SETTINGS_DEFAULT = {
 
 var cloneChoiceSettingsDefaults = _ => JSON.parse(JSON.stringify(CHOICE_SETTINGS_DEFAULT));
 var cloneChoiceOrderDefaults = _ => CHOICE_ORDER_DEFAULT.slice();
+var isBuiltInChoice = key => CHOICE_ORDER_DEFAULT.includes(key);
+var isCustomPreset = key => typeof key === 'string' && key.indexOf(CUSTOM_PRESET_PREFIX) === 0;
 
 var normalizeTime = (value, fallback) => {
 	if (!value || !Array.isArray(value) || value.length !== 2) return fallback.slice();
@@ -634,15 +654,28 @@ var normalizeTime = (value, fallback) => {
 	return [hour, minute];
 }
 
-var normalizeChoiceOrder = order => {
-	order = Array.isArray(order) ? order.filter(key => CHOICE_ORDER_DEFAULT.includes(key)) : [];
-	CHOICE_ORDER_DEFAULT.forEach(key => {
+var normalizeChoiceOrder = (order, includeDefaults = false) => {
+	order = Array.isArray(order) ? order.filter(key => typeof key === 'string' && key.trim().length) : [];
+	order = Array.from(new Set(order));
+	if (includeDefaults) CHOICE_ORDER_DEFAULT.forEach(key => {
 		if (!order.includes(key)) order.push(key);
 	});
 	return order;
 }
 
+var normalizeCustomPresetSetting = setting => {
+	var s = Object.assign({kind: 'relative', label: 'Custom Preset', amount: 2, unit: 'day'}, setting || {});
+	var amount = parseInt(s.amount);
+	s.amount = isNaN(amount) ? 1 : Math.max(1, amount);
+	if (!RELATIVE_PRESET_UNITS.includes(s.unit)) s.unit = 'day';
+	s.label = (s.label || '').toString().trim();
+	if (!s.label.length) s.label = `In ${s.amount} ${s.unit}${s.amount === 1 ? '' : 's'}`;
+	s.kind = 'relative';
+	return s;
+}
+
 var getChoiceSetting = (setting, key) => {
+	if (!isBuiltInChoice(key)) return normalizeCustomPresetSetting(setting);
 	var defaults = CHOICE_SETTINGS_DEFAULT[key] || {};
 	var merged = Object.assign({}, defaults, setting || {});
 	if (!['morning', 'evening', 'now', 'custom'].includes(merged.anchor)) merged.anchor = defaults.anchor || 'morning';
@@ -756,9 +789,10 @@ var upgradeSettings = settings => {
 	settings.morning = normalizeTime(settings.morning, [9, 0]);
 	settings.evening = normalizeTime(settings.evening, [18, 0]);
 	var choiceSettings = cloneChoiceSettingsDefaults();
-	if (settings.choiceSettings) {
-		Object.keys(choiceSettings).forEach(key => {
-			choiceSettings[key] = getChoiceSetting(Object.assign({}, choiceSettings[key], settings.choiceSettings[key]), key);
+	if (settings.choiceSettings && typeof settings.choiceSettings === 'object') {
+		Object.entries(settings.choiceSettings).forEach(([key, val]) => {
+			if (isBuiltInChoice(key)) choiceSettings[key] = getChoiceSetting(Object.assign({}, choiceSettings[key], val), key);
+			if (isCustomPreset(key)) choiceSettings[key] = normalizeCustomPresetSetting(val);
 		});
 	}
 	if (settings.popup) {
@@ -768,7 +802,7 @@ var upgradeSettings = settings => {
 		});
 	}
 	settings.choiceSettings = choiceSettings;
-	settings.choiceOrder = normalizeChoiceOrder(settings.choiceOrder);
+	settings.choiceOrder = Array.isArray(settings.choiceOrder) ? normalizeChoiceOrder(settings.choiceOrder, false) : cloneChoiceOrderDefaults();
 	if (settings.contextMenu) settings.contextMenu = settings.contextMenu.filter(key => CHOICE_ORDER_DEFAULT.includes(key));
 	if (settings.popup) delete settings.popup;
 	if (settings.timeOfDay) delete settings.timeOfDay;
