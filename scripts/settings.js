@@ -95,8 +95,10 @@ function updateFormValues(storage) {
 }
 
 function addListeners() {
+	document.querySelectorAll('select').forEach(s => s.addEventListener('change', save));
 	document.addEventListener('change', e => {
-		if (e.target && e.target.tagName && e.target.tagName.toLowerCase() === 'select') save(e);
+		if (!e.target || !e.target.tagName) return;
+		if (e.target.closest && e.target.closest('#time-options-list')) save(e);
 	});
 	document.querySelectorAll('#contextMenu input').forEach(c => c.addEventListener('change', save))
 
@@ -206,6 +208,7 @@ function renderTimeOptions(storage) {
 			})));
 			relativeAmount.addEventListener('change', save);
 			relativeAmount.addEventListener('input', save);
+			relativeUnit.addEventListener('change', save);
 			controls.append(wrapInDiv({innerText: 'In'}), relativeAmount, wrapInDiv({className: 'select-wrapper'}, relativeUnit));
 		} else if (choice === 'startup') {
 			controls.append(wrapInDiv({innerText: 'Uses browser launch'}));
@@ -235,7 +238,9 @@ function renderTimeOptions(storage) {
 			);
 			anchor.addEventListener('change', e => {
 				customTime.classList.toggle('hidden', e.target.value !== 'custom');
+				save(e);
 			});
+			customTime.querySelectorAll('select').forEach(s => s.addEventListener('change', save));
 			controls.append(wrapInDiv({className: 'select-wrapper'}, anchor), customTime);
 		}
 
@@ -369,25 +374,30 @@ async function getOptionsFromForm() {
 }
 
 async function save(e) {
-	if (e && e.stopPropagation) e.stopPropagation();
-	if (e && e.target.id === 'history') {
-		var tabs = await getSnoozedTabs();
-		var count = tabs.filter(t => t.opened && dayjs().isAfter(dayjs(t.opened).add(e.target.value, 'd'))).length;
-		if (count > 0 && !window.confirm(`Changing this setting will remove ${count} tab${count > 1 ? 's' : ''} from your Snoozz history. Are you sure you want to continue with this change?`)) {
-			return e.target.value = e.target.getAttribute('data-orig-value');
+	try {
+		if (e && e.stopPropagation) e.stopPropagation();
+		if (e && e.target.id === 'history') {
+			var tabs = await getSnoozedTabs();
+			var count = tabs.filter(t => t.opened && dayjs().isAfter(dayjs(t.opened).add(e.target.value, 'd'))).length;
+			if (count > 0 && !window.confirm(`Changing this setting will remove ${count} tab${count > 1 ? 's' : ''} from your Snoozz history. Are you sure you want to continue with this change?`)) {
+				return e.target.value = e.target.getAttribute('data-orig-value');
+			}
 		}
+		var options = await getOptionsFromForm();
+		if (options.contextMenu.length > 5 && e && e.target && e.target.closest && e.target.closest('#contextMenu')) {
+			e.target.checked = false;
+			options.contextMenu = Array.from(document.querySelectorAll('#contextMenu input:checked')).map(c => c.id);
+			alert('You may select up to five choices.');
+		}
+		await saveOptions(options);
+		await setTheme();
+		await fetchHourFormat();
+		await changeIcons(options.icons);
+		if (e && e.target && e.target.tagName && e.target.tagName.toLowerCase() === 'select') e.target.setAttribute('data-orig-value', e.target.value);
+	} catch (err) {
+		console.error('Unable to save settings', err);
+		alert('Unable to save settings. Check extension console for details.');
 	}
-	var options = await getOptionsFromForm();
-	if (options.contextMenu.length > 5 && e && e.target && e.target.closest && e.target.closest('#contextMenu')) {
-		e.target.checked = false;
-		options.contextMenu = Array.from(document.querySelectorAll('#contextMenu input:checked')).map(c => c.id);
-		alert('You may select up to five choices.');
-	}
-	await saveOptions(options);
-	await setTheme();
-	await fetchHourFormat();
-	await changeIcons(options.icons);
-	if (e && e.target && e.target.tagName && e.target.tagName.toLowerCase() === 'select') e.target.setAttribute('data-orig-value', e.target.value);
 }
 
 function toggleRightClickOptions(e) {
