@@ -8,6 +8,16 @@
 PRs and other ideas are welcome.
 
 ## Changes ##
+**February 2026**
+#### 2.5.2 (fork)
+- Added fully editable snooze preset times in Settings
+- Added per-preset time control (morning/evening/current time/custom)
+- Added configurable minute interval for the "In One Hour" preset
+- Added reordering for popup snooze options
+- Updated context-menu behavior to use the new preset time model
+- Disabled click analytics and removed telemetry settings/UI
+- Updated privacy docs to reflect no telemetry in this fork
+
 **May 2022**
 #### 2.5.1
 - New Theme - Hats

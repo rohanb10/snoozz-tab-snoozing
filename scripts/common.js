@@ -345,18 +345,36 @@ async function snoozeRecurring(target, data) {
 }
 
 async function getTimeWithModifier(choice) {
-	var c = await getChoices([choice])
-	var options = await getOptions(['morning', 'evening', 'popup']);
-	var modifier = options.popup ? options.popup[choice] : '';
-	options = upgradeSettings(options);
-	var m = options[modifier] || [dayjs().hour(), dayjs().minute()];
-	return dayjs(c.time).add(m[0], 'h').add(m[1], 'm');
+	var c = await getChoices(choice);
+	return dayjs(c.time);
 }
 
 async function getChoices(which) {
 	var NOW = dayjs();
-	var config = await getOptions(['morning', 'evening']);
-	if (typeof config.morning === 'number' || typeof config.evening === 'number') config = upgradeSettings(config);
+	var config = await getOptions(['morning', 'evening', 'choiceSettings', 'choiceOrder']);
+	config = upgradeSettings(config || {});
+	var choiceSettings = config.choiceSettings || {};
+	var choiceConfig = key => getChoiceSetting(choiceSettings[key], key);
+	var choiceTime = key => getChoiceTime(choiceConfig(key), config);
+	var inAnHourMinutes = choiceConfig('in-an-hour').minutes;
+	var inAnHourTime = NOW.add(inAnHourMinutes, 'm');
+	var [todayMorningH, todayMorningM] = choiceTime('today-morning');
+	var [todayEveningH, todayEveningM] = choiceTime('today-evening');
+	var [tomMorningH, tomMorningM] = choiceTime('tom-morning');
+	var [tomEveningH, tomEveningM] = choiceTime('tom-evening');
+	var [weekendH, weekendM] = choiceTime('weekend');
+	var [mondayH, mondayM] = choiceTime('monday');
+	var [weekH, weekM] = choiceTime('week');
+	var [monthH, monthM] = choiceTime('month');
+	var todayMorningTime = NOW.startOf('d').add(todayMorningH, 'h').add(todayMorningM, 'm');
+	var todayEveningTime = NOW.startOf('d').add(todayEveningH, 'h').add(todayEveningM, 'm');
+	var tomorrowMorningTime = NOW.startOf('d').add(1, 'd').add(tomMorningH, 'h').add(tomMorningM, 'm');
+	var tomorrowEveningTime = NOW.startOf('d').add(1, 'd').add(tomEveningH, 'h').add(tomEveningM, 'm');
+	var weekendTime = NOW.startOf('d').weekday(6).hour(weekendH).minute(weekendM);
+	var nextMondayTime = NOW.startOf('d').weekday(NOW.startOf('d') < dayjs().startOf('d').weekday(1) ? 1 : 8).hour(mondayH).minute(mondayM);
+	var nextWeekTime = NOW.startOf('d').add(1, 'week').hour(weekH).minute(weekM);
+	var nextMonthTime = NOW.startOf('d').add(1, 'M').hour(monthH).minute(monthM);
+	var inAnHourLabel = formatRelativeMinutes(inAnHourMinutes);
 	var all = {
 		'startup': {
 			label: 'On Next Startup',
@@ -370,63 +388,63 @@ async function getChoices(which) {
 			menuLabel: 'till next startup'
 		},
 		'in-an-hour': {
-			label: 'In One Hour',
+			label: `In ${inAnHourLabel}`,
 			repeatLabel: 'Every hour',
-			time: NOW.add(1, 'h'),
-			timeString: NOW.add(1, 'h').dayOfYear() == NOW.dayOfYear() ? 'Today' : 'Tomorrow',
-			repeatTime: NOW.add(1, 'h').format(getHourFormat(true)),
+			time: inAnHourTime,
+			timeString: inAnHourTime.dayOfYear() == NOW.dayOfYear() ? 'Today' : 'Tomorrow',
+			repeatTime: inAnHourTime.format(getHourFormat(true)),
 			repeatTimeString: `Starts at`,
 			repeat_id: 'hourly',
-			menuLabel: 'for an hour'
+			menuLabel: `for ${inAnHourLabel.toLowerCase()}`
 		},
 		'today-morning': {
-			label: 'This Morning',
+			label: choiceConfig('today-morning').anchor === 'morning' ? 'This Morning' : 'Today',
 			repeatLabel: '',
-			time: NOW.startOf('d').add(config.morning[0], 'h').add(config.morning[1], 'm'),
+			time: todayMorningTime,
 			timeString: 'Today',
 			repeatTime: '',
 			repeatTimeString: '',
-			menuLabel: 'till this morning',
-			disabled: NOW.startOf('d').add(config.morning[0], 'h').add(config.morning[1], 'm').valueOf() < dayjs(),
+			menuLabel: 'till today',
+			disabled: todayMorningTime.valueOf() < dayjs(),
 			repeatDisabled: true,
 		},
 		'today-evening': {
-			label: getEveningLabel(config.evening[0]),
+			label: choiceConfig('today-evening').anchor === 'evening' ? getEveningLabel(config.evening[0]) : 'Today',
 			repeatLabel: `Everyday, Now`,
-			time: NOW.startOf('d').add(config.evening[0], 'h').add(config.evening[1], 'm'),
+			time: todayEveningTime,
 			timeString: 'Today',
 			repeatTime: NOW.format(getHourFormat(true)),
 			repeatTimeString: 'Starts Tom at',
 			repeat_id: 'daily',
-			menuLabel: 'till this evening',
-			disabled: NOW.startOf('d').add(config.evening[0], 'h').add(config.evening[1], 'm').valueOf() < dayjs(),
+			menuLabel: 'till today',
+			disabled: todayEveningTime.valueOf() < dayjs(),
 		},
 		'tom-morning': {
-			label: 'Tomorrow Morning',
+			label: choiceConfig('tom-morning').anchor === 'morning' ? 'Tomorrow Morning' : 'Tomorrow',
 			repeatLabel: 'Every Morning',
-			time: NOW.startOf('d').add(1,'d').add(config.morning[0], 'h').add(config.morning[1], 'm'),
+			time: tomorrowMorningTime,
 			timeString: NOW.add(1,'d').format('ddd, D MMM'),
-			repeatTime: NOW.startOf('d').add(config.morning[0], 'h').add(config.morning[1], 'm').format(getHourFormat(true)),
-			repeatTimeString: `Starts ${NOW < NOW.startOf('d').add(config.morning[0], 'h').add(config.morning[1], 'm') ? 'Today' : 'Tom'} at`,
+			repeatTime: NOW.startOf('d').add(tomMorningH, 'h').add(tomMorningM, 'm').format(getHourFormat(true)),
+			repeatTimeString: `Starts ${NOW < NOW.startOf('d').add(tomMorningH, 'h').add(tomMorningM, 'm') ? 'Today' : 'Tom'} at`,
 			repeat_id: 'daily_morning',
-			menuLabel: 'till tomorrow morning'
+			menuLabel: 'till tomorrow'
 		},
 		'tom-evening': {
-			label: getEveningLabel(config.evening[0], 'tomorrow'),
-			repeatLabel: getEveningLabel(config.evening[0], 'everyday'),
-			time: NOW.startOf('d').add(1,'d').add(config.evening[0], 'h').add(config.evening[1], 'm'),
+			label: choiceConfig('tom-evening').anchor === 'evening' ? getEveningLabel(config.evening[0], 'tomorrow') : 'Tomorrow',
+			repeatLabel: choiceConfig('tom-evening').anchor === 'evening' ? getEveningLabel(config.evening[0], 'every') : 'Everyday',
+			time: tomorrowEveningTime,
 			timeString: NOW.add(1,'d').format('ddd, D MMM'),
-			repeatTime: NOW.startOf('d').add(config.evening[0], 'h').add(config.evening[1], 'm').format(getHourFormat(true)),
-			repeatTimeString: `Starts ${NOW < NOW.startOf('d').add(config.evening[0], 'h').add(config.evening[1], 'm') ? 'Today' : 'Tom'} at`,
+			repeatTime: NOW.startOf('d').add(tomEveningH, 'h').add(tomEveningM, 'm').format(getHourFormat(true)),
+			repeatTimeString: `Starts ${NOW < NOW.startOf('d').add(tomEveningH, 'h').add(tomEveningM, 'm') ? 'Today' : 'Tom'} at`,
 			repeat_id: 'daily_evening',
-			menuLabel: 'till tomorrow evening'
+			menuLabel: 'till tomorrow'
 		},
 		'weekend': {
 			label: 'Saturday',
 			repeatLabel: 'Every Saturday',
-			time: NOW.startOf('d').weekday(6),
+			time: weekendTime,
 			timeString: NOW.weekday(6).format('ddd, D MMM'),
-			repeatTime: NOW.startOf('d').format(getHourFormat(true)),
+			repeatTime: NOW.startOf('d').hour(weekendH).minute(weekendM).format(getHourFormat(true)),
 			repeatTimeString: `${NOW.weekday(6).format('dddd')}s at`,
 			repeat_id: 'weekends',
 			menuLabel: 'till the weekend',
@@ -435,9 +453,9 @@ async function getChoices(which) {
 		'monday': {
 			label: 'Next Monday',
 			repeatLabel: 'Every Monday',
-			time: NOW.startOf('d').weekday(NOW.startOf('d') < dayjs().startOf('d').weekday(1) ? 1 : 8),
-			timeString: NOW.weekday(NOW.startOf('d') < dayjs().startOf('d').weekday(1) ? 1 : 8).format('ddd, D MMM'),
-			repeatTime: NOW.startOf('d').format(getHourFormat(true)),
+			time: nextMondayTime,
+			timeString: nextMondayTime.format('ddd, D MMM'),
+			repeatTime: NOW.startOf('d').hour(mondayH).minute(mondayM).format(getHourFormat(true)),
 			repeatTimeString: `${NOW.weekday(1).format('dddd')}s at`,
 			repeat_id: 'mondays',
 			menuLabel: 'till next Monday'
@@ -445,9 +463,9 @@ async function getChoices(which) {
 		'week': {
 			label: 'Next Week',
 			repeatLabel: 'Every ' + NOW.format('dddd'),
-			time: NOW.startOf('d').add(1, 'week'),
-			timeString: NOW.startOf('d').add(1, 'week').format('ddd, D MMM'),
-			repeatTime: NOW.format(getHourFormat(true)),
+			time: nextWeekTime,
+			timeString: nextWeekTime.format('ddd, D MMM'),
+			repeatTime: NOW.hour(weekH).minute(weekM).format(getHourFormat(true)),
 			repeatTimeString: `${NOW.format('dddd')}s at`,
 			repeat_id: 'weekly',
 			menuLabel: 'for a week',
@@ -457,15 +475,20 @@ async function getChoices(which) {
 		'month': {
 			label: 'Next Month',
 			repeatLabel: 'Every Month',
-			time: NOW.startOf('d').add(1, 'M'),
-			timeString: NOW.startOf('d').add(1, 'M').format('ddd, D MMM'),
-			repeatTime: NOW.format(getHourFormat(true)),
+			time: nextMonthTime,
+			timeString: nextMonthTime.format('ddd, D MMM'),
+			repeatTime: NOW.hour(monthH).minute(monthM).format(getHourFormat(true)),
 			repeatTimeString: `${getOrdinal(NOW.format('D'))} of Month`,
 			repeat_id: 'monthly',
 			menuLabel: 'for a month'
 		},
 	}
-	return which && all[which] ? all[which] : all;
+	var order = normalizeChoiceOrder(config.choiceOrder);
+	var ordered = {};
+	order.forEach(key => {
+		if (all[key]) ordered[key] = all[key];
+	});
+	return which && all[which] ? all[which] : ordered;
 }
 
 async function calculateNextSnoozeTime(data) {
@@ -479,11 +502,11 @@ async function calculateNextSnoozeTime(data) {
 		var isNextDay = NOW.hour() > HOUR || (NOW.hour() === HOUR && NOW.minute() >= MINUTE) ? 1 : 0;
 		return NOW.startOf('d').add(isNextDay, 'd').hour(HOUR).minute(MINUTE).valueOf();
 	} else if (TYPE === 'daily_morning') {
-		var [m_hour, m_minute] = await getOptions('morning');
+		var [m_hour, m_minute] = data.time && data.time.length === 2 ? data.time : await getOptions('morning');
 		var isNextDay = NOW.hour() > m_hour || (NOW.hour() === m_hour && NOW.minute() >= m_minute) ? 1 : 0;
 		return NOW.startOf('d').add(isNextDay, 'd').hour(m_hour).minute(m_minute).valueOf();
 	} else if (TYPE === 'daily_evening') {
-		var [e_hour, e_minute] = await getOptions('evening');
+		var [e_hour, e_minute] = data.time && data.time.length === 2 ? data.time : await getOptions('evening');
 		var isNextDay = NOW.hour() > e_hour || (NOW.hour() === e_hour && NOW.minute() >= e_minute) ? 1 : 0;
 		return NOW.startOf('d').add(isNextDay, 'd').hour(e_hour).minute(e_minute).valueOf();
 	} else if (['weekends', 'mondays', 'weekly', 'monthly', 'custom'].includes(TYPE)) {
@@ -585,6 +608,72 @@ var SIZES = {
 	object: o => !o ? 0 : Object.keys(o).reduce((total, key) => calcObjectSize(key) + calcObjectSize(o[key]) + total, 0)
 }
 
+const CHOICE_ORDER_DEFAULT = ['startup', 'in-an-hour', 'today-morning', 'today-evening', 'tom-morning', 'tom-evening', 'weekend', 'monday', 'week', 'month'];
+const CHOICE_SETTINGS_DEFAULT = {
+	'startup': {anchor: 'now'},
+	'in-an-hour': {anchor: 'now', minutes: 60},
+	'today-morning': {anchor: 'morning'},
+	'today-evening': {anchor: 'evening'},
+	'tom-morning': {anchor: 'morning'},
+	'tom-evening': {anchor: 'evening'},
+	'weekend': {anchor: 'morning'},
+	'monday': {anchor: 'morning'},
+	'week': {anchor: 'morning'},
+	'month': {anchor: 'morning'},
+};
+
+var cloneChoiceSettingsDefaults = _ => JSON.parse(JSON.stringify(CHOICE_SETTINGS_DEFAULT));
+var cloneChoiceOrderDefaults = _ => CHOICE_ORDER_DEFAULT.slice();
+
+var normalizeTime = (value, fallback) => {
+	if (!value || !Array.isArray(value) || value.length !== 2) return fallback.slice();
+	var hour = parseInt(value[0]), minute = parseInt(value[1]);
+	if (isNaN(hour) || isNaN(minute)) return fallback.slice();
+	hour = Math.max(0, Math.min(23, hour));
+	minute = Math.max(0, Math.min(59, minute));
+	return [hour, minute];
+}
+
+var normalizeChoiceOrder = order => {
+	order = Array.isArray(order) ? order.filter(key => CHOICE_ORDER_DEFAULT.includes(key)) : [];
+	CHOICE_ORDER_DEFAULT.forEach(key => {
+		if (!order.includes(key)) order.push(key);
+	});
+	return order;
+}
+
+var getChoiceSetting = (setting, key) => {
+	var defaults = CHOICE_SETTINGS_DEFAULT[key] || {};
+	var merged = Object.assign({}, defaults, setting || {});
+	if (!['morning', 'evening', 'now', 'custom'].includes(merged.anchor)) merged.anchor = defaults.anchor || 'morning';
+	if (key === 'in-an-hour') {
+		var minutes = parseInt(merged.minutes);
+		merged.minutes = isNaN(minutes) ? 60 : Math.max(5, minutes);
+	}
+	if (merged.customTime) merged.customTime = normalizeTime(merged.customTime, [9, 0]);
+	return merged;
+}
+
+var getChoiceTime = (setting, config) => {
+	setting = getChoiceSetting(setting);
+	config = config || {};
+	config.morning = normalizeTime(config.morning, [9, 0]);
+	config.evening = normalizeTime(config.evening, [18, 0]);
+	if (setting.anchor === 'morning') return config.morning;
+	if (setting.anchor === 'evening') return config.evening;
+	if (setting.anchor === 'custom') return normalizeTime(setting.customTime, config.morning);
+	return [dayjs().hour(), dayjs().minute()];
+}
+
+var formatRelativeMinutes = minutes => {
+	if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+	if (minutes % 60 === 0) {
+		var h = minutes / 60;
+		return `${h} hour${h === 1 ? '' : 's'}`;
+	}
+	return `${minutes} minutes`;
+}
+
 const DEFAULT_OPTIONS = {
 	morning: [9, 0],
 	evening: [18, 0],
@@ -595,11 +684,11 @@ const DEFAULT_OPTIONS = {
 	history: 30,
 	badge: 'today',
 	closeDelay: 1000,
-	polling: 'on',
 	napCollapsed: [],
 	weekStart: 0,
-	popup: {weekend: 'morning', monday: 'morning', week: 'morning', month: 'morning'},
-	contextMenu: ['startup', 'in-an-hour', 'today-evening', 'tom-morning', 'weekend']
+	choiceOrder: cloneChoiceOrderDefaults(),
+	choiceSettings: cloneChoiceSettingsDefaults(),
+	contextMenu: ['startup', 'in-an-hour', 'today-evening', 'tom-morning', 'weekend'],
 }
 
 var calcObjectSize = obj => SIZES[typeof obj](obj);
@@ -661,10 +750,29 @@ var getUrlParam = p => {
 }
 
 var upgradeSettings = settings => {
-	if (!settings) return;
+	if (!settings) return settings;
 	if (settings.morning && typeof settings.morning === 'number') settings.morning = [settings.morning, 0];
 	if (settings.evening && typeof settings.evening === 'number') settings.evening = [settings.evening, 0];
-	if (settings.popup && settings.timeOfDay) delete settings.timeOfDay;
+	settings.morning = normalizeTime(settings.morning, [9, 0]);
+	settings.evening = normalizeTime(settings.evening, [18, 0]);
+	var choiceSettings = cloneChoiceSettingsDefaults();
+	if (settings.choiceSettings) {
+		Object.keys(choiceSettings).forEach(key => {
+			choiceSettings[key] = getChoiceSetting(Object.assign({}, choiceSettings[key], settings.choiceSettings[key]), key);
+		});
+	}
+	if (settings.popup) {
+		['weekend', 'monday', 'week', 'month'].forEach(key => {
+			var anchor = settings.popup[key];
+			if (['morning', 'evening', 'now'].includes(anchor)) choiceSettings[key].anchor = anchor;
+		});
+	}
+	settings.choiceSettings = choiceSettings;
+	settings.choiceOrder = normalizeChoiceOrder(settings.choiceOrder);
+	if (settings.contextMenu) settings.contextMenu = settings.contextMenu.filter(key => CHOICE_ORDER_DEFAULT.includes(key));
+	if (settings.popup) delete settings.popup;
+	if (settings.timeOfDay) delete settings.timeOfDay;
+	if (settings.polling) delete settings.polling;
 	return settings;
 }
 

@@ -1,3 +1,16 @@
+const TIME_OPTION_LABELS = {
+	'startup': 'On Next Startup',
+	'in-an-hour': 'In One Hour',
+	'today-morning': 'This Morning',
+	'today-evening': 'This Evening',
+	'tom-morning': 'Tomorrow Morning',
+	'tom-evening': 'Tomorrow Evening',
+	'weekend': 'Weekend',
+	'monday': 'Next Monday',
+	'week': 'Next Week',
+	'month': 'Next Month',
+};
+
 async function initialize() {
 	document.querySelector('.nap-room').addEventListener('keyup', e => {if (e.which === 13) openExtensionTab('/html/nap-room.html')})
 	document.querySelector('.nap-room').addEventListener('click', _ => openExtensionTab('/html/nap-room.html'));
@@ -12,11 +25,11 @@ async function initialize() {
 	var options = await getOptions();
 	options = upgradeSettings(options);
 	if (options.icons) document.querySelector('.nap-room img').src = `../icons/${options.icons}/nap-room.png`;
+	await fetchHourFormat();
 
 	try {updateFormValues(options)} catch(e) {}
 	
 	addListeners();
-	await fetchHourFormat();
 
 	// calculateStorage();
 	// chrome.storage.onChanged.addListener(calculateStorage);
@@ -44,27 +57,32 @@ async function calculateStorage() {
 }
 
 function updateFormValues(storage) {
+	storage = upgradeSettings(storage || {});
 	['morning', 'evening'].forEach(o => {
 		if (typeof storage[o] === 'number' || (typeof storage[o] === 'object' && storage[o].length !== 2)) storage[o] = [storage[o], 0];
 		document.getElementById(`${o}_h`).value = storage[o][0];
 		document.getElementById(`${o}_m`).value = storage[o][1];
 	});
-	['weekend', 'monday', 'week', 'month'].forEach(po => {
-		document.querySelector(`#popup_${po}`).value = storage.popup && storage.popup[po] ? storage.popup[po] : (storage.timeOfDay || 'morning');
-	});
-	['history', 'icons', 'theme', 'notifications', 'badge', 'closeDelay', 'hourFormat', 'polling', 'weekStart'].forEach(o => {
+	['history', 'icons', 'theme', 'notifications', 'badge', 'closeDelay', 'hourFormat', 'weekStart'].forEach(o => {
 		if (storage[o] !== undefined && document.querySelector(`#${o} option[value="${storage[o]}"]`)) {
 			document.getElementById(o).value = storage[o].toString()
 			document.getElementById(o).setAttribute('data-orig-value', storage[o]);
 		}
 	});
-	if (storage.contextMenu && storage.contextMenu.length) storage.contextMenu.forEach(o => document.getElementById(o).checked = true);
+	document.querySelectorAll('#contextMenu input').forEach(i => i.checked = false);
+	if (storage.contextMenu && storage.contextMenu.length) storage.contextMenu.forEach(o => {
+		var cb = document.getElementById(o);
+		if (cb) cb.checked = true;
+	});
+	renderTimeOptions(storage);
 	resizeDropdowns();
 }
 
 function addListeners() {
-	document.querySelectorAll('select').forEach(s => s.addEventListener('change', save));
-	document.querySelectorAll('#contextMenu input').forEach(c => c.addEventListener('change', e => save))
+	document.addEventListener('change', e => {
+		if (e.target && e.target.tagName && e.target.tagName.toLowerCase() === 'select') save(e);
+	});
+	document.querySelectorAll('#contextMenu input').forEach(c => c.addEventListener('change', save))
 
 	document.querySelector('#shortcut .btn').addEventListener('click', toggleShortcuts);
 	document.querySelector('#shortcut .btn').onkeyup = e => {if (e.which === 13) toggleShortcuts()}
@@ -93,8 +111,140 @@ function addListeners() {
 	});
 }
 
+function renderTimeOptions(storage) {
+	var list = document.getElementById('time-options-list');
+	if (!list) return;
+	storage = upgradeSettings(storage || {});
+	var order = normalizeChoiceOrder(storage.choiceOrder);
+	var choiceSettings = storage.choiceSettings || {};
+	list.innerText = '';
+
+	var createHourSelect = (value) => {
+		var select = Object.assign(document.createElement('select'), {className: 'custom-hour'});
+		for (var i = 0; i < 24; i++) {
+			var t = dayjs().startOf('d').hour(i);
+			var option = Object.assign(document.createElement('option'), {
+				value: i.toString(),
+				innerText: t.format(HOUR_FORMAT === 24 ? 'HH' : 'h A'),
+				selected: i === value
+			});
+			select.append(option);
+		}
+		return select;
+	}
+
+	var createMinuteSelect = (value) => {
+		var select = Object.assign(document.createElement('select'), {className: 'custom-minute'});
+		for (var i = 0; i < 60; i++) {
+			var option = Object.assign(document.createElement('option'), {
+				value: i.toString(),
+				innerText: i.toString().padStart(2, '0'),
+				selected: i === value
+			});
+			select.append(option);
+		}
+		return select;
+	}
+
+	order.forEach((choice, index) => {
+		var row = wrapInDiv({className: 'time-option-row', 'data-choice': choice});
+		var title = wrapInDiv({className: 'time-option-title', innerText: TIME_OPTION_LABELS[choice] || choice});
+		var controls = wrapInDiv({className: 'time-option-controls'});
+		var setting = getChoiceSetting(choiceSettings[choice], choice);
+
+		if (choice === 'startup') {
+			controls.append(wrapInDiv({innerText: 'Uses browser launch'}));
+		} else if (choice === 'in-an-hour') {
+			var minutes = Object.assign(document.createElement('input'), {
+				type: 'number',
+				min: '5',
+				step: '5',
+				value: setting.minutes,
+				className: 'minutes'
+			});
+			minutes.addEventListener('change', save);
+			controls.append(wrapInDiv({innerText: 'After'}), minutes, wrapInDiv({innerText: 'minutes'}));
+		} else {
+			var anchor = Object.assign(document.createElement('select'), {className: 'choice-anchor'});
+			[
+				{value: 'morning', label: 'Morning'},
+				{value: 'evening', label: 'Evening'},
+				{value: 'now', label: 'Current Time'},
+				{value: 'custom', label: 'Custom'}
+			].forEach(o => anchor.append(Object.assign(document.createElement('option'), {value: o.value, innerText: o.label, selected: setting.anchor === o.value})));
+			var [ch, cm] = normalizeTime(setting.customTime, storage.morning || [9, 0]);
+			var customTime = wrapInDiv({className: `custom-time ${setting.anchor === 'custom' ? '' : 'hidden'}`},
+				wrapInDiv({className: 'select-wrapper'}, createHourSelect(ch)),
+				wrapInDiv({innerText: ':'}),
+				wrapInDiv({className: 'select-wrapper'}, createMinuteSelect(cm))
+			);
+			anchor.addEventListener('change', e => {
+				customTime.classList.toggle('hidden', e.target.value !== 'custom');
+			});
+			controls.append(wrapInDiv({className: 'select-wrapper'}, anchor), customTime);
+		}
+
+		var moveUp = Object.assign(document.createElement('button'), {type: 'button', className: 'order-btn up', innerText: 'Up', disabled: index === 0});
+		var moveDown = Object.assign(document.createElement('button'), {type: 'button', className: 'order-btn down', innerText: 'Down', disabled: index === order.length - 1});
+		moveUp.addEventListener('click', async _ => {
+			var prev = row.previousElementSibling;
+			if (!prev) return;
+			row.parentNode.insertBefore(row, prev);
+			updateTimeOptionButtons();
+			await save();
+		});
+		moveDown.addEventListener('click', async _ => {
+			var next = row.nextElementSibling;
+			if (!next) return;
+			row.parentNode.insertBefore(next, row);
+			updateTimeOptionButtons();
+			await save();
+		});
+		var orderBtns = wrapInDiv({className: 'order-buttons'}, moveUp, moveDown);
+		row.append(wrapInDiv({className: 'time-option-main'}, title, controls), orderBtns);
+		list.append(row);
+	});
+}
+
+function updateTimeOptionButtons() {
+	var rows = Array.from(document.querySelectorAll('.time-option-row'));
+	rows.forEach((row, i) => {
+		var up = row.querySelector('.order-btn.up');
+		var down = row.querySelector('.order-btn.down');
+		if (up) up.disabled = i === 0;
+		if (down) down.disabled = i === rows.length - 1;
+	});
+}
+
+function collectTimeOptionSettings() {
+	var rows = Array.from(document.querySelectorAll('#time-options-list .time-option-row'));
+	var choiceOrder = rows.map(r => r.getAttribute('data-choice'));
+	var choiceSettings = {};
+	rows.forEach(row => {
+		var key = row.getAttribute('data-choice');
+		if (key === 'startup') {
+			choiceSettings[key] = {anchor: 'now'};
+			return;
+		}
+		if (key === 'in-an-hour') {
+			var minutes = parseInt(row.querySelector('input.minutes').value);
+			choiceSettings[key] = {anchor: 'now', minutes: isNaN(minutes) ? 60 : Math.max(5, minutes)};
+			return;
+		}
+		var anchor = row.querySelector('select.choice-anchor').value;
+		choiceSettings[key] = {anchor};
+		if (anchor === 'custom') {
+			choiceSettings[key].customTime = [
+				parseInt(row.querySelector('select.custom-hour').value),
+				parseInt(row.querySelector('select.custom-minute').value)
+			];
+		}
+	});
+	return {choiceOrder, choiceSettings};
+}
+
 async function save(e) {
-	e.stopPropagation();
+	if (e && e.stopPropagation) e.stopPropagation();
 	if (e && e.target.id === 'history') {
 		var tabs = await getSnoozedTabs();
 		var count = tabs.filter(t => t.opened && dayjs().isAfter(dayjs(t.opened).add(e.target.value, 'd'))).length;
@@ -103,34 +253,22 @@ async function save(e) {
 		}
 	}
 
-	var options = {popup: {}}
-	if (e && ['morning', 'evening'].includes(e.target.id)) {
-		var tabs = await getSnoozedTabs();
-		var ot = parseInt(e.target.getAttribute('data-orig-value'));
-		var f = t => !t.opened && dayjs(t.wakeUpTime).hour() === ot && dayjs(t.wakeUpTime).minute() === 0 && dayjs(t.wakeUpTime).second() === 0
-		var tabsToChange = tabs.filter(f);
-		if (tabsToChange.length) {
-			var count = `${tabsToChange.length > 1 ? 'are' : 'is'} ${tabsToChange.length} tab${tabsToChange.length > 1 ? 's' : ''}`
-			if (confirm(`There ${count} scheduled to wake up at ${dayjs().minute(0).hour(ot).format(getHourFormat())}.
-Would you like to update ${tabsToChange.length > 1 ? 'them' : 'it'} to snooze till ${dayjs().minute(0).hour(e.target.value).format(getHourFormat())}?`)) {
-				tabs.filter(f).forEach(t => {
-					t.modifiedTime = dayjs().valueOf();
-					t.wakeUpTime = dayjs(t.wakeUpTime).hour(e.target.value).valueOf()
-				})
-				await saveTabs(tabs);
-			}
-		}
-	}
+	var options = {};
 	document.querySelectorAll('select.direct').forEach(s => options[s.id] = isNaN(s.value) ? s.value : parseInt(s.value));
-	document.querySelectorAll('select.popup').forEach(p => options.popup[p.id.replace('popup_', '')] = p.value);
 	// handle morning evening time separately
 	['morning', 'evening'].forEach(o => options[o] = [parseInt(document.getElementById(`${o}_h`).value), parseInt(document.getElementById(`${o}_m`).value)]);
 	options.contextMenu = Array.from(document.querySelectorAll('#contextMenu input:checked')).map(c => c.id);
+	if (options.contextMenu.length > 5 && e && e.target && e.target.closest && e.target.closest('#contextMenu')) {
+		e.target.checked = false;
+		options.contextMenu = Array.from(document.querySelectorAll('#contextMenu input:checked')).map(c => c.id);
+		alert('You may select up to five choices.');
+	}
+	Object.assign(options, collectTimeOptionSettings());
 	await saveOptions(options);
 	await setTheme();
 	await fetchHourFormat();
 	await changeIcons(options.icons);
-	if (e && e.target.tagName.toLowerCase() === 'select') e.target.setAttribute('data-orig-value', e.target.value);
+	if (e && e.target && e.target.tagName && e.target.tagName.toLowerCase() === 'select') e.target.setAttribute('data-orig-value', e.target.value);
 }
 
 function toggleRightClickOptions(e) {
@@ -187,9 +325,9 @@ async function updateKeyBindings() {
 
 async function resetSettings() {
 	if (!confirm('Are you sure you want to reset all settings? \nYou can\'t undo this.')) return;
-
-	await saveOptions(DEFAULT_OPTIONS);
-	updateFormValues(DEFAULT_OPTIONS);
+	var defaults = upgradeSettings(JSON.parse(JSON.stringify(DEFAULT_OPTIONS)));
+	await saveOptions(defaults);
+	updateFormValues(defaults);
 	await setTheme();
 }
 

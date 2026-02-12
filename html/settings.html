@@ -185,47 +185,20 @@
 				<div><input type="checkbox" id="today-evening"><label for="today-evening"><span>This Evening</span></label></div>
 				<div><input type="checkbox" id="tom-morning"><label for="tom-morning"><span>Tomorrow Morning</span></label></div>
 				<div><input type="checkbox" id="tom-evening"><label for="tom-evening"><span>Tomorrow Evening</span></label></div>
-				<div><input type="checkbox" id="weekend"><label for="weekend">
-					<span>Weekend</span>
-					<div class="select-wrapper">
-						<select class="popup" id="popup_weekend">
-							<option value="morning">Morning</option>
-							<option value="evening">Evening</option>
-							<option value="now">Current Time</option>
-						</select>
-					</div>
-				</label></div>
-				<div><input type="checkbox" id="monday"><label for="monday">
-					<span>Next Monday</span>
-					<div class="select-wrapper">
-						<select class="popup" id="popup_monday">
-							<option value="morning">Morning</option>
-							<option value="evening">Evening</option>
-							<option value="now">Current Time</option>
-						</select>
-					</div>
-				</label></div>
-				<div><input type="checkbox" id="week"><label for="week">
-					<span>Next Week</span>
-					<div class="select-wrapper">
-						<select class="popup" id="popup_week">
-							<option value="morning">Morning</option>
-							<option value="evening">Evening</option>
-							<option value="now">Current Time</option>
-						</select>
-					</div>
-				</label></div>
-				<div><input type="checkbox" id="month"><label for="month">
-					<span>Next Month</span>
-					<div class="select-wrapper">
-						<select class="popup" id="popup_month">
-							<option value="morning">Morning</option>
-							<option value="evening">Evening</option>
-							<option value="now">Current Time</option>
-						</select>
-					</div>
-				</label></div>
+				<div><input type="checkbox" id="weekend"><label for="weekend"><span>Weekend</span></label></div>
+				<div><input type="checkbox" id="monday"><label for="monday"><span>Next Monday</span></label></div>
+				<div><input type="checkbox" id="week"><label for="week"><span>Next Week</span></label></div>
+				<div><input type="checkbox" id="month"><label for="month"><span>Next Month</span></label></div>
 			</div>
+		</div>
+		<div class="input-container" id="time-options">
+			<div class="flex">
+				<div>
+					<h4>Snooze Time Options</h4>
+					<p>Edit each preset time and reorder how the options appear in the popup.</p>
+				</div>
+			</div>
+			<div id="time-options-list" class="time-options-list"></div>
 		</div>
 		<div class="input-container flex" id="shortcut">
 			<div>
@@ -292,17 +265,6 @@
 				<option disabled>&nbsp;</option>
 				<option value="365">1 Year</option>
 				<option value="99999">Never</option>
-			</select></div>
-		</div>
-		<div class="input-container flex">
-			<div>
-				<h4>Help make Snoozz better</h4>
-				<p>Snoozz collects anonymous click data in the popup.</p>
-				<p>All data collected is publicly available.</p>
-			</div>
-			<div class="select-wrapper"><select class="direct" id="polling">
-				<option value="on" selected>Sure</option>
-				<option value="off">No I hate progress</option>
 			</select></div>
 		</div>
 		<div class="input-container flex">

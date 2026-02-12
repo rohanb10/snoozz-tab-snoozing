@@ -3,5 +3,4 @@
 
 importScripts('dayjs.min.js');
 importScripts('common.js');
-importScripts('poll.js');
 importScripts('background.js');

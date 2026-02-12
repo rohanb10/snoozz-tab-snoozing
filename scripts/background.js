@@ -1,9 +1,5 @@
 chrome.runtime.onMessage.addListener(async msg => {
 	if (msg.logOptions) sendToLogs(msg.logOptions);
-	if (msg.poll && (navigator && navigator.onLine)) {
-		var p = await getOptions('polling');
-		if (p !== 'off') poll(msg.poll);
-	}
 	if (msg.wakeUp) await wakeUpTask();
 	if (msg.close) setTimeout(_ => {
 		if (msg.tabId) chrome.tabs.remove(msg.tabId);
@@ -167,7 +163,7 @@ async function setUpExtension() {
 	var snoozed = await getSnoozedTabs();
 	if (!snoozed || !snoozed.length || snoozed.length === 0) await saveTabs([]);
 	var options = await getOptions();
-	options = Object.assign(DEFAULT_OPTIONS, options);
+	options = Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_OPTIONS)), options || {});
 	options = upgradeSettings(options);
 	await saveOptions(options);
 	await init();
