@@ -22,7 +22,7 @@
 	},
 
 	"background": {
-		"service_worker": "scripts/service-worker.js"
+		"scripts": ["scripts/dayjs.min.js", "scripts/common.js", "scripts/background.js"]
 	},
 	"offline_enabled": true,
 
