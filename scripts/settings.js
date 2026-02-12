@@ -123,10 +123,12 @@ function addListeners() {
 	var resetPresetsBtn = document.getElementById('reset-presets');
 	if (addPresetBtn) {
 		addPresetBtn.addEventListener('click', addCustomPreset);
+		if (addPresetBtn.firstElementChild) addPresetBtn.firstElementChild.addEventListener('click', addCustomPreset);
 		addPresetBtn.onkeyup = e => {if (e.which === 13) addCustomPreset()}
 	}
 	if (resetPresetsBtn) {
 		resetPresetsBtn.addEventListener('click', resetPresetSettings);
+		if (resetPresetsBtn.firstElementChild) resetPresetsBtn.firstElementChild.addEventListener('click', resetPresetSettings);
 		resetPresetsBtn.onkeyup = e => {if (e.which === 13) resetPresetSettings()}
 	}
 
@@ -332,18 +334,14 @@ function collectTimeOptionSettings() {
 
 async function addCustomPreset() {
 	try {
-		var current = collectTimeOptionSettings();
-		var id = createCustomPresetId(current.choiceOrder);
-		current.choiceOrder.push(id);
-		current.choiceSettings[id] = normalizeCustomPresetSetting({label: 'New Preset', amount: 2, unit: 'day'});
-		var storage = upgradeSettings({
-			morning: [parseInt(document.getElementById('morning_h').value), parseInt(document.getElementById('morning_m').value)],
-			evening: [parseInt(document.getElementById('evening_h').value), parseInt(document.getElementById('evening_m').value)],
-			choiceOrder: current.choiceOrder,
-			choiceSettings: current.choiceSettings,
+		var existing = upgradeSettings(await getOptions() || {});
+		var id = createCustomPresetId(existing.choiceOrder || []);
+		existing.choiceOrder = normalizeChoiceOrder((existing.choiceOrder || []).concat(id), false);
+		existing.choiceSettings = Object.assign({}, existing.choiceSettings || {}, {
+			[id]: normalizeCustomPresetSetting({label: 'New Preset', amount: 2, unit: 'day'})
 		});
-		renderTimeOptions(storage);
-		await save();
+		await saveOptions(existing);
+		renderTimeOptions(existing);
 	} catch (err) {
 		console.error('Unable to add preset', err);
 	}
@@ -351,14 +349,23 @@ async function addCustomPreset() {
 
 async function resetPresetSettings() {
 	if (!confirm('Reset all preset options to defaults?')) return;
-	var storage = upgradeSettings({
-		morning: [parseInt(document.getElementById('morning_h').value), parseInt(document.getElementById('morning_m').value)],
-		evening: [parseInt(document.getElementById('evening_h').value), parseInt(document.getElementById('evening_m').value)],
-		choiceOrder: cloneChoiceOrderDefaults(),
-		choiceSettings: cloneChoiceSettingsDefaults(),
-	});
-	renderTimeOptions(storage);
-	await save();
+	var existing = upgradeSettings(await getOptions() || {});
+	existing.choiceOrder = cloneChoiceOrderDefaults();
+	existing.choiceSettings = cloneChoiceSettingsDefaults();
+	await saveOptions(existing);
+	renderTimeOptions(existing);
+}
+
+async function getOptionsFromForm() {
+	var existing = upgradeSettings(await getOptions() || {});
+	var options = Object.assign({}, existing);
+	document.querySelectorAll('select.direct').forEach(s => options[s.id] = isNaN(s.value) ? s.value : parseInt(s.value));
+	['morning', 'evening'].forEach(o => options[o] = [parseInt(document.getElementById(`${o}_h`).value), parseInt(document.getElementById(`${o}_m`).value)]);
+	options.contextMenu = Array.from(document.querySelectorAll('#contextMenu input:checked')).map(c => c.id);
+	var presetData = collectTimeOptionSettings();
+	if (presetData.choiceOrder && presetData.choiceOrder.length) options.choiceOrder = presetData.choiceOrder;
+	if (presetData.choiceSettings && Object.keys(presetData.choiceSettings).length) options.choiceSettings = presetData.choiceSettings;
+	return options;
 }
 
 async function save(e) {
@@ -370,18 +377,12 @@ async function save(e) {
 			return e.target.value = e.target.getAttribute('data-orig-value');
 		}
 	}
-
-	var options = {};
-	document.querySelectorAll('select.direct').forEach(s => options[s.id] = isNaN(s.value) ? s.value : parseInt(s.value));
-	// handle morning evening time separately
-	['morning', 'evening'].forEach(o => options[o] = [parseInt(document.getElementById(`${o}_h`).value), parseInt(document.getElementById(`${o}_m`).value)]);
-	options.contextMenu = Array.from(document.querySelectorAll('#contextMenu input:checked')).map(c => c.id);
+	var options = await getOptionsFromForm();
 	if (options.contextMenu.length > 5 && e && e.target && e.target.closest && e.target.closest('#contextMenu')) {
 		e.target.checked = false;
 		options.contextMenu = Array.from(document.querySelectorAll('#contextMenu input:checked')).map(c => c.id);
 		alert('You may select up to five choices.');
 	}
-	Object.assign(options, collectTimeOptionSettings());
 	await saveOptions(options);
 	await setTheme();
 	await fetchHourFormat();
