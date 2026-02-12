@@ -10,6 +10,7 @@ const TIME_OPTION_LABELS = {
 	'week': 'Next Week',
 	'month': 'Next Month',
 };
+const CUSTOM_PRESET_PREFIX_LOCAL = 'custom-';
 const RELATIVE_PRESET_UNIT_OPTIONS = [
 	{value: 'minute', label: 'Minutes'},
 	{value: 'hour', label: 'Hours'},
@@ -21,7 +22,7 @@ const RELATIVE_PRESET_UNIT_OPTIONS = [
 
 function createCustomPresetId(existing = []) {
 	var id;
-	do { id = `${CUSTOM_PRESET_PREFIX}${Math.random().toString(36).slice(2, 8)}`; }
+	do { id = `${CUSTOM_PRESET_PREFIX_LOCAL}${Math.random().toString(36).slice(2, 8)}`; }
 	while (existing.includes(id));
 	return id;
 }
@@ -118,10 +119,16 @@ function addListeners() {
 
 	document.getElementById('reset').addEventListener('click', resetSettings);
 	document.getElementById('reset').onkeyup = e => {if (e.which === 13) resetSettings()}
-	document.getElementById('add-preset').addEventListener('click', addCustomPreset);
-	document.getElementById('add-preset').onkeyup = e => {if (e.which === 13) addCustomPreset()}
-	document.getElementById('reset-presets').addEventListener('click', resetPresetSettings);
-	document.getElementById('reset-presets').onkeyup = e => {if (e.which === 13) resetPresetSettings()}
+	var addPresetBtn = document.getElementById('add-preset');
+	var resetPresetsBtn = document.getElementById('reset-presets');
+	if (addPresetBtn) {
+		addPresetBtn.addEventListener('click', addCustomPreset);
+		addPresetBtn.onkeyup = e => {if (e.which === 13) addCustomPreset()}
+	}
+	if (resetPresetsBtn) {
+		resetPresetsBtn.addEventListener('click', resetPresetSettings);
+		resetPresetsBtn.onkeyup = e => {if (e.which === 13) resetPresetSettings()}
+	}
 
 	document.querySelector('code').addEventListener('click', _ => {
 		clipboard('about:addons')
@@ -177,6 +184,7 @@ function renderTimeOptions(storage) {
 		} else {
 			var titleInput = Object.assign(document.createElement('input'), {type: 'text', className: 'preset-label', value: setting.label});
 			titleInput.addEventListener('change', save);
+			titleInput.addEventListener('input', save);
 			title.append(titleInput);
 		}
 
@@ -195,6 +203,7 @@ function renderTimeOptions(storage) {
 				selected: setting.unit === unit.value
 			})));
 			relativeAmount.addEventListener('change', save);
+			relativeAmount.addEventListener('input', save);
 			controls.append(wrapInDiv({innerText: 'In'}), relativeAmount, wrapInDiv({className: 'select-wrapper'}, relativeUnit));
 		} else if (choice === 'startup') {
 			controls.append(wrapInDiv({innerText: 'Uses browser launch'}));
@@ -322,18 +331,22 @@ function collectTimeOptionSettings() {
 }
 
 async function addCustomPreset() {
-	var current = collectTimeOptionSettings();
-	var id = createCustomPresetId(current.choiceOrder);
-	current.choiceOrder.push(id);
-	current.choiceSettings[id] = normalizeCustomPresetSetting({label: 'New Preset', amount: 2, unit: 'day'});
-	var storage = upgradeSettings({
-		morning: [parseInt(document.getElementById('morning_h').value), parseInt(document.getElementById('morning_m').value)],
-		evening: [parseInt(document.getElementById('evening_h').value), parseInt(document.getElementById('evening_m').value)],
-		choiceOrder: current.choiceOrder,
-		choiceSettings: current.choiceSettings,
-	});
-	renderTimeOptions(storage);
-	await save();
+	try {
+		var current = collectTimeOptionSettings();
+		var id = createCustomPresetId(current.choiceOrder);
+		current.choiceOrder.push(id);
+		current.choiceSettings[id] = normalizeCustomPresetSetting({label: 'New Preset', amount: 2, unit: 'day'});
+		var storage = upgradeSettings({
+			morning: [parseInt(document.getElementById('morning_h').value), parseInt(document.getElementById('morning_m').value)],
+			evening: [parseInt(document.getElementById('evening_h').value), parseInt(document.getElementById('evening_m').value)],
+			choiceOrder: current.choiceOrder,
+			choiceSettings: current.choiceSettings,
+		});
+		renderTimeOptions(storage);
+		await save();
+	} catch (err) {
+		console.error('Unable to add preset', err);
+	}
 }
 
 async function resetPresetSettings() {
