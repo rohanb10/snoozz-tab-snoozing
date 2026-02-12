@@ -19,6 +19,16 @@ const RELATIVE_PRESET_UNIT_OPTIONS = [
 	{value: 'month', label: 'Months'},
 	{value: 'year', label: 'Years'},
 ];
+var SAVE_TOAST_TIMEOUT;
+
+function showSaveToast(message = 'Settings saved') {
+	var toast = document.querySelector('body > .save-success');
+	if (!toast) return;
+	toast.innerText = message;
+	toast.classList.add('toast');
+	clearTimeout(SAVE_TOAST_TIMEOUT);
+	SAVE_TOAST_TIMEOUT = setTimeout(_ => toast.classList.remove('toast'), 1600);
+}
 
 function createCustomPresetId(existing = []) {
 	var id;
@@ -358,6 +368,7 @@ async function addCustomPreset() {
 		});
 		await saveOptions(existing);
 		renderTimeOptions(existing);
+		showSaveToast('Preset added');
 	} catch (err) {
 		console.error('Unable to add preset', err);
 	}
@@ -370,6 +381,7 @@ async function resetPresetSettings() {
 	existing.choiceSettings = cloneChoiceSettingsDefaults();
 	await saveOptions(existing);
 	renderTimeOptions(existing);
+	showSaveToast('Presets reset');
 }
 
 async function getOptionsFromForm() {
@@ -404,6 +416,7 @@ async function save(e) {
 		await setTheme();
 		await fetchHourFormat();
 		await changeIcons(options.icons);
+		showSaveToast();
 		if (e && e.target && e.target.tagName && e.target.tagName.toLowerCase() === 'select') e.target.setAttribute('data-orig-value', e.target.value);
 	} catch (err) {
 		console.error('Unable to save settings', err);
@@ -469,6 +482,7 @@ async function resetSettings() {
 	await saveOptions(defaults);
 	updateFormValues(defaults);
 	await setTheme();
+	showSaveToast('Settings reset');
 }
 
 async function changeIcons(name) {

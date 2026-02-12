@@ -335,7 +335,7 @@ code {
 	padding: .1em .2em;
 	user-select: none;
 }
-.copied, .import-success, .import-fail {
+.copied, .save-success, .import-success, .import-fail {
 	position: fixed;
 	right: 1em;
 	font-size: 1.25em;
@@ -346,7 +346,7 @@ code {
 	background-color: var(--bg-color);
 	transition: bottom .3s ease-in-out;
 }
-.copied.toast, .import-success.toast, .import-fail.toast {
+.copied.toast, .save-success.toast, .import-success.toast, .import-fail.toast {
 	bottom: 1em;
 }
 input[type=checkbox] {
