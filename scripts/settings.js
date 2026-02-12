@@ -301,18 +301,23 @@ function updateTimeOptionButtons() {
 	});
 }
 
-function collectTimeOptionSettings() {
+function collectTimeOptionSettings(fallbackChoiceSettings = {}) {
 	var rows = Array.from(document.querySelectorAll('#time-options-list .time-option-row'));
-	var choiceOrder = rows.map(r => r.getAttribute('data-choice'));
+	var choiceOrder = rows.map(r => r.getAttribute('data-choice')).filter(Boolean);
 	var choiceSettings = {};
 	rows.forEach(row => {
 		var key = row.getAttribute('data-choice');
+		if (!key) return;
 		if (!isBuiltInChoice(key)) {
+			var fallback = normalizeCustomPresetSetting(fallbackChoiceSettings[key]);
+			var labelEl = row.querySelector('input.preset-label');
+			var amountEl = row.querySelector('input.relative-amount');
+			var unitEl = row.querySelector('select.relative-unit');
 			choiceSettings[key] = normalizeCustomPresetSetting({
 				kind: 'relative',
-				label: row.querySelector('input.preset-label').value,
-				amount: parseInt(row.querySelector('input.relative-amount').value),
-				unit: row.querySelector('select.relative-unit').value,
+				label: labelEl ? labelEl.value : fallback.label,
+				amount: parseInt(amountEl ? amountEl.value : fallback.amount),
+				unit: unitEl ? unitEl.value : fallback.unit,
 			});
 			return;
 		}
@@ -321,16 +326,22 @@ function collectTimeOptionSettings() {
 			return;
 		}
 		if (key === 'in-an-hour') {
-			var minutes = parseInt(row.querySelector('input.minutes').value);
+			var minutesEl = row.querySelector('input.minutes');
+			var minutes = parseInt(minutesEl ? minutesEl.value : (fallbackChoiceSettings[key] ? fallbackChoiceSettings[key].minutes : 60));
 			choiceSettings[key] = {anchor: 'now', minutes: isNaN(minutes) ? 60 : Math.max(5, minutes)};
 			return;
 		}
-		var anchor = row.querySelector('select.choice-anchor').value;
+		var anchorEl = row.querySelector('select.choice-anchor');
+		var fallbackPreset = getChoiceSetting(fallbackChoiceSettings[key], key);
+		var anchor = anchorEl ? anchorEl.value : (fallbackPreset.anchor || 'morning');
 		choiceSettings[key] = {anchor};
 		if (anchor === 'custom') {
+			var hourEl = row.querySelector('select.custom-hour');
+			var minuteEl = row.querySelector('select.custom-minute');
+			var fallbackTime = normalizeTime(fallbackPreset.customTime, [9, 0]);
 			choiceSettings[key].customTime = [
-				parseInt(row.querySelector('select.custom-hour').value),
-				parseInt(row.querySelector('select.custom-minute').value)
+				parseInt(hourEl ? hourEl.value : fallbackTime[0]),
+				parseInt(minuteEl ? minuteEl.value : fallbackTime[1])
 			];
 		}
 	});
@@ -367,7 +378,7 @@ async function getOptionsFromForm() {
 	document.querySelectorAll('select.direct').forEach(s => options[s.id] = isNaN(s.value) ? s.value : parseInt(s.value));
 	['morning', 'evening'].forEach(o => options[o] = [parseInt(document.getElementById(`${o}_h`).value), parseInt(document.getElementById(`${o}_m`).value)]);
 	options.contextMenu = Array.from(document.querySelectorAll('#contextMenu input:checked')).map(c => c.id);
-	var presetData = collectTimeOptionSettings();
+	var presetData = collectTimeOptionSettings(existing.choiceSettings || {});
 	if (presetData.choiceOrder && presetData.choiceOrder.length) options.choiceOrder = presetData.choiceOrder;
 	if (presetData.choiceSettings && Object.keys(presetData.choiceSettings).length) options.choiceSettings = presetData.choiceSettings;
 	return options;
