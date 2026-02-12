@@ -156,7 +156,6 @@ function renderTimeOptions(storage) {
 	if (!list) return;
 	storage = upgradeSettings(storage || {});
 	var order = normalizeChoiceOrder(storage.choiceOrder, false);
-	if (!order.length) order = cloneChoiceOrderDefaults();
 	var choiceSettings = storage.choiceSettings || {};
 	list.innerText = '';
 
@@ -286,6 +285,9 @@ function renderTimeOptions(storage) {
 			await save();
 		});
 		remove.addEventListener('click', async _ => {
+			var key = row.getAttribute('data-choice');
+			var contextOption = key ? document.querySelector(`#contextMenu input#${key}`) : null;
+			if (contextOption) contextOption.checked = false;
 			row.remove();
 			updateTimeOptionButtons();
 			await save();
@@ -391,8 +393,8 @@ async function getOptionsFromForm() {
 	['morning', 'evening'].forEach(o => options[o] = [parseInt(document.getElementById(`${o}_h`).value), parseInt(document.getElementById(`${o}_m`).value)]);
 	options.contextMenu = Array.from(document.querySelectorAll('#contextMenu input:checked')).map(c => c.id);
 	var presetData = collectTimeOptionSettings(existing.choiceSettings || {});
-	if (presetData.choiceOrder && presetData.choiceOrder.length) options.choiceOrder = presetData.choiceOrder;
-	if (presetData.choiceSettings && Object.keys(presetData.choiceSettings).length) options.choiceSettings = presetData.choiceSettings;
+	options.choiceOrder = presetData.choiceOrder || [];
+	options.choiceSettings = presetData.choiceSettings || {};
 	return options;
 }
 
