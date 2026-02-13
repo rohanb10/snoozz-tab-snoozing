@@ -9,6 +9,15 @@ PRs and other ideas are welcome.
 
 ## Changes ##
 **February 2026**
+#### 2.5.3 (fork)
+- Added full preset management in Settings: add, edit, reorder, hide/restore, and reset defaults
+- Added flexible preset timing: relative offsets (minutes/hours/days/weeks/months/years) and specific clock times
+- Added preset icon customization with a compact icon dropdown selector
+- Added import/export for extension settings (in addition to tab data import/export)
+- Improved popup behavior: optional instant close, configurable auto-close, and better save feedback in Settings
+- Reworked window snooze UX: removed blocking confirmation, defaulted window snooze to off, and added clear disabled-state messaging
+- Fixed multiple settings persistence issues and Firefox MV3 background compatibility regressions
+
 #### 2.5.2 (fork)
 - Added fully editable snooze preset times in Settings
 - Added per-preset time control (morning/evening/current time/custom)

@@ -66,6 +66,11 @@ h3 {
 	opacity: .1;
 	pointer-events: unset;
 }
+.target.disabled.disabled-by-setting {
+	opacity: .45;
+	color: #8c8c8c;
+	cursor: help;
+}
 .target:focus-visible, .nap-room-btn:focus-visible, .checkbox input:focus-visible {
 	outline-offset: 3px;
 	outline: 2px dashed crimson;

@@ -1,4 +1,4 @@
-var closeDelay = 1000, colorList = [], isInEditMode = false, isInDupeMode = false, iconTheme, debounce;
+var closeDelay = 0, colorList = [], isInEditMode = false, isInDupeMode = false, iconTheme, debounce, windowSnoozeEnabled = false, autoClosePopup = true;
 async function init() {
 	isInEditMode = getUrlParam('type') && getUrlParam('type') === 'edit';
 	isInDupeMode = getUrlParam('type') && getUrlParam('type') === 'clone';
@@ -28,6 +28,9 @@ async function init() {
 	if (getBrowser() === 'safari') chrome.runtime.sendMessage({wakeUp: true});
 
 	closeDelay = await getOptions('closeDelay');
+	if (closeDelay === undefined || closeDelay === null || isNaN(closeDelay)) closeDelay = 0;
+	windowSnoozeEnabled = (await getOptions('warnWindowSnooze')) === 'on';
+	autoClosePopup = (await getOptions('autoClosePopup')) !== 'off';
 	var tabs = await getSnoozedTabs();
 	if (!(isInEditMode || isInDupeMode) && tabs && tabs.length) {
 		var todayCount = sleeping(tabs).filter(t => dayjs(t.wakeUpTime).dayOfYear() === dayjs().dayOfYear() && dayjs(t.wakeUpTime).year() === dayjs().year()).length;
@@ -56,7 +59,7 @@ async function init() {
 		if (e.keyCode === 67 && !isOverlayOpen) document.querySelector('.custom-choice').click();
 		if (e.keyCode === 67 && isOverlayOpen) document.querySelector('.overlay-close-btn').click();
 		if (e.keyCode === 84 && !isOverlayOpen) document.getElementById('tab').click();
-		if (e.keyCode === 87 && !isOverlayOpen) document.getElementById('window').click();
+		if (e.keyCode === 87 && !isOverlayOpen && windowSnoozeEnabled) document.getElementById('window').click();
 		if (e.keyCode === 83 && !isOverlayOpen) document.getElementById('selection').click();
 		if (e.keyCode === 82) document.getElementById('repeat').click();
 		if ((isInEditMode || isInDupeMode) && parent && parent.closeModalOnOutsideClick) parent.closeModalOnOutsideClick(e);
@@ -110,8 +113,15 @@ async function buildTargets() {
 
 	var isActiveTabValid = validTabs.includes(activeTab);
 	document.getElementById('tab').classList.toggle('disabled', !isActiveTabValid);
-	var isWindowValid = getBrowser() !== 'safari' && (validTabs.length > 1 || validTabs.length === 1 && !isActiveTabValid);
-	document.getElementById('window').classList.toggle('disabled', !isWindowValid);
+	var windowTarget = document.getElementById('window');
+	var isWindowValid = windowSnoozeEnabled && getBrowser() !== 'safari' && (validTabs.length > 1 || validTabs.length === 1 && !isActiveTabValid);
+	windowTarget.classList.toggle('disabled', !isWindowValid);
+	windowTarget.classList.toggle('disabled-by-setting', !windowSnoozeEnabled);
+	if (!windowSnoozeEnabled) {
+		windowTarget.setAttribute('title', 'Disabled in Settings. Enable "Window Snooze" in Settings.');
+	} else {
+		windowTarget.removeAttribute('title');
+	}
 	var isSelectionValid = getBrowser() !== 'safari' && validTabs.length > 1 && activeTab.highlighted && validTabs.filter(t => t.highlighted).length > 1;
 	document.getElementById('selection').classList.toggle('disabled', !isSelectionValid);
 
@@ -124,7 +134,7 @@ async function buildTargets() {
 		document.getElementById('selection').classList.add('active');
 	} else if (isActiveTabValid) {
 		document.getElementById('tab').classList.add('active');
-	} else if (isWindowValid) {
+	} else if (isWindowValid && windowSnoozeEnabled) {
 		document.getElementById('window').classList.add('active');
 	} else {
 		document.querySelectorAll('.choice, .custom-choice, h3, .repeat-choice, #repeat').forEach(c => {c.classList.add('disabled');c.setAttribute('tabindex','-1')});
@@ -171,8 +181,9 @@ async function buildChoices() {
 	var choices = await getChoices();
 	colorList = gradientSteps('#F3B845', '#DF4E76', Math.ceil(Object.keys(choices).length / 2) + 1);
 	document.querySelector('.section.choices').append(...(Object.entries(choices).map(([name, o], i) => {
-		var iconName = isBuiltInChoice(name) ? name : 'custom';
+		var iconName = getPresetIconKey(o.icon || (isBuiltInChoice(name) ? name : 'custom'));
 		var icon = Object.assign(document.createElement('img'), {src: `../icons/${iconTheme}/${iconName}.png`});
+		icon.onerror = _ => icon.src = `../icons/${iconTheme}/custom.png`;
 		var label = wrapInDiv({classList: 'label'}, wrapInDiv({className: 'text', innerText: o.label}));
 		var date = wrapInDiv({classList: 'date', innerText: o.timeString});
 		var time = wrapInDiv({classList: 'time', innerText: dayjs(o.time).format(getHourFormat(dayjs(o.time).minute() !== 0))});
@@ -481,11 +492,17 @@ async function snooze(time, choice) {
 		response = await snoozeWindow(time, true);
 	}
 	if (!response || (!response.tabId && !response.windowId)) return;
-	await chrome.runtime.sendMessage(Object.assign(response, {close: true, delay: closeDelay}));
+	await chrome.runtime.sendMessage(Object.assign(response, {close: true, delay: closeDelay, closePopup: autoClosePopup}));
+	if (autoClosePopup) {
+		if (parent && parent.closePopupModal) parent.closePopupModal();
+		else window.close();
+		return;
+	}
 	await displayPreviewAnimation(choice, time.format ? time.format('.HHmm') : '', `Snoozing ${target.id}`)
 }
 
 async function displayPreviewAnimation(choice, time, text = 'Snoozing') {
+	if (!closeDelay || closeDelay <= 0) return;
 	document.body.style.pointerEvents = 'none';
 	choice.classList.add('focused');
 	var preview = document.getElementById('preview');

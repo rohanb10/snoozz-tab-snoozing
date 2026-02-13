@@ -19,7 +19,20 @@ const RELATIVE_PRESET_UNIT_OPTIONS = [
 	{value: 'month', label: 'Months'},
 	{value: 'year', label: 'Years'},
 ];
+const PRESET_ICON_OPTIONS_LOCAL = (typeof PRESET_ICON_OPTIONS !== 'undefined' && PRESET_ICON_OPTIONS.length) ? PRESET_ICON_OPTIONS : [
+	{value: 'custom', label: 'Custom'},
+];
 var SAVE_TOAST_TIMEOUT;
+var SETTINGS_WRITE_VERSION = 0;
+
+function beginSettingsWrite() {
+	SETTINGS_WRITE_VERSION += 1;
+	return SETTINGS_WRITE_VERSION;
+}
+
+function isCurrentSettingsWrite(version) {
+	return version === SETTINGS_WRITE_VERSION;
+}
 
 function showSaveToast(message = 'Settings saved') {
 	var toast = document.querySelector('body > .save-success');
@@ -37,14 +50,42 @@ function createCustomPresetId(existing = []) {
 	return id;
 }
 
+function getCurrentIconTheme() {
+	var el = document.getElementById('icons');
+	return el && el.value ? el.value : 'human';
+}
+
+function normalizePresetIconKey(icon) {
+	if (typeof getPresetIconKey === 'function') return getPresetIconKey(icon);
+	return icon || 'custom';
+}
+
+function setPresetIconPreview(preview, iconKey) {
+	if (!preview) return;
+	var key = normalizePresetIconKey(iconKey);
+	preview.setAttribute('data-icon-key', key);
+	preview.onerror = _ => {
+		preview.onerror = null;
+		preview.src = `../icons/${getCurrentIconTheme()}/custom.png`;
+	};
+	preview.src = `../icons/${getCurrentIconTheme()}/${key}.png`;
+}
+
+function refreshPresetIconPreviews() {
+	document.querySelectorAll('#time-options-list img.preset-icon-preview').forEach(img => setPresetIconPreview(img, img.getAttribute('data-icon-key') || 'custom'));
+}
+
 async function initialize() {
 	document.querySelector('.nap-room').addEventListener('keyup', e => {if (e.which === 13) openExtensionTab('/html/nap-room.html')})
 	document.querySelector('.nap-room').addEventListener('click', _ => openExtensionTab('/html/nap-room.html'));
 	showIconOnScroll();
 	fillAbout()
 
-	if (window.location.hash) {
-		if (document.getElementById(window.location.hash.slice(1))) highlightSetting(window.location.hash.slice(1))
+	var highlightTarget = '';
+	if (window.location.hash) highlightTarget = window.location.hash.slice(1);
+	if (!highlightTarget && typeof getUrlParam === 'function') highlightTarget = getUrlParam('highlight') || '';
+	if (highlightTarget && document.getElementById(highlightTarget)) highlightSetting(highlightTarget);
+	if (window.location.hash || (window.location.search && window.location.search.length > 0)) {
 		window.location.hash = '';
 		window.history.replaceState(null, null, window.location.pathname);
 	}
@@ -89,7 +130,7 @@ function updateFormValues(storage) {
 		document.getElementById(`${o}_h`).value = storage[o][0];
 		document.getElementById(`${o}_m`).value = storage[o][1];
 	});
-	['history', 'icons', 'theme', 'notifications', 'badge', 'closeDelay', 'hourFormat', 'weekStart'].forEach(o => {
+	['history', 'icons', 'theme', 'notifications', 'badge', 'warnWindowSnooze', 'autoClosePopup', 'closeDelay', 'hourFormat', 'weekStart'].forEach(o => {
 		if (storage[o] !== undefined && document.querySelector(`#${o} option[value="${storage[o]}"]`)) {
 			document.getElementById(o).value = storage[o].toString()
 			document.getElementById(o).setAttribute('data-orig-value', storage[o]);
@@ -101,6 +142,7 @@ function updateFormValues(storage) {
 		if (cb) cb.checked = true;
 	});
 	renderTimeOptions(storage);
+	refreshPresetIconPreviews();
 	resizeDropdowns();
 }
 
@@ -109,6 +151,10 @@ function addListeners() {
 	document.addEventListener('change', e => {
 		if (!e.target || !e.target.tagName) return;
 		if (e.target.closest && e.target.closest('#time-options-list')) save(e);
+	});
+	document.addEventListener('click', e => {
+		if (e.target && e.target.closest && e.target.closest('.preset-icon-dropdown')) return;
+		document.querySelectorAll('.preset-icon-dropdown.open').forEach(d => d.classList.remove('open'));
 	});
 	document.querySelectorAll('#contextMenu input').forEach(c => c.addEventListener('change', save))
 
@@ -128,6 +174,11 @@ function addListeners() {
 
 	document.getElementById('export').addEventListener('click', exportTabs);
 	document.getElementById('export').onkeyup = e => {if (e.which === 13) exportTabs()}
+	document.getElementById('import-settings').addEventListener('click', _ => document.getElementById('import_settings_hidden').click());
+	document.getElementById('import-settings').onkeyup = e => {if (e.which === 13) document.getElementById('import_settings_hidden').click()}
+	document.getElementById('import_settings_hidden').addEventListener('change', importSettings);
+	document.getElementById('export-settings').addEventListener('click', exportSettings);
+	document.getElementById('export-settings').onkeyup = e => {if (e.which === 13) exportSettings()}
 
 	document.getElementById('reset').addEventListener('click', resetSettings);
 	document.getElementById('reset').onkeyup = e => {if (e.which === 13) resetSettings()}
@@ -135,14 +186,14 @@ function addListeners() {
 	var resetPresetsBtn = document.getElementById('reset-presets');
 	if (addPresetBtn) {
 		addPresetBtn.addEventListener('click', addCustomPreset);
-		if (addPresetBtn.firstElementChild) addPresetBtn.firstElementChild.addEventListener('click', addCustomPreset);
 		addPresetBtn.onkeyup = e => {if (e.which === 13) addCustomPreset()}
 	}
 	if (resetPresetsBtn) {
 		resetPresetsBtn.addEventListener('click', resetPresetSettings);
-		if (resetPresetsBtn.firstElementChild) resetPresetsBtn.firstElementChild.addEventListener('click', resetPresetSettings);
 		resetPresetsBtn.onkeyup = e => {if (e.which === 13) resetPresetSettings()}
 	}
+	var iconThemeSelect = document.getElementById('icons');
+	if (iconThemeSelect) iconThemeSelect.addEventListener('change', refreshPresetIconPreviews);
 
 	document.querySelector('code').addEventListener('click', _ => {
 		clipboard('about:addons')
@@ -187,10 +238,14 @@ function renderTimeOptions(storage) {
 	}
 
 	order.forEach((choice, index) => {
-		var row = wrapInDiv({className: 'time-option-row', 'data-choice': choice});
+		var row = wrapInDiv({className: 'time-option-row'});
+		row.setAttribute('data-choice', choice);
 		var controls = wrapInDiv({className: 'time-option-controls'});
 		var setting = getChoiceSetting(choiceSettings[choice], choice);
 		var isBuiltIn = isBuiltInChoice(choice);
+		var isHiddenPreset = isBuiltIn && !!setting.hidden;
+		row.classList.toggle('is-hidden-preset', isHiddenPreset);
+		row.setAttribute('data-hidden', isHiddenPreset ? '1' : '0');
 		var title = wrapInDiv({className: 'time-option-title'});
 		if (isBuiltIn) {
 			title.innerText = TIME_OPTION_LABELS[choice] || choice;
@@ -202,6 +257,16 @@ function renderTimeOptions(storage) {
 		}
 
 		if (!isBuiltIn) {
+			var presetKind = Object.assign(document.createElement('select'), {className: 'preset-kind'});
+			[
+				{value: 'relative', label: 'Relative'},
+				{value: 'specific', label: 'Specific Time'}
+			].forEach(mode => presetKind.append(Object.assign(document.createElement('option'), {
+				value: mode.value,
+				innerText: mode.label,
+				selected: setting.kind === mode.value
+			})));
+
 			var relativeAmount = Object.assign(document.createElement('input'), {
 				type: 'number',
 				min: '1',
@@ -215,10 +280,40 @@ function renderTimeOptions(storage) {
 				innerText: unit.label,
 				selected: setting.unit === unit.value
 			})));
+			var relativeControls = wrapInDiv({className: `preset-kind-group preset-relative ${setting.kind === 'relative' ? '' : 'hidden'}`},
+				wrapInDiv({innerText: 'In'}),
+				relativeAmount,
+				wrapInDiv({className: 'select-wrapper'}, relativeUnit)
+			);
+
+			var [presetHour, presetMinute] = normalizeTime(setting.specificTime, [15, 0]);
+			var presetHourSelect = createHourSelect(presetHour);
+			presetHourSelect.classList.add('preset-specific-hour');
+			var presetMinuteSelect = createMinuteSelect(presetMinute);
+			presetMinuteSelect.classList.add('preset-specific-minute');
+			var specificControls = wrapInDiv({className: `preset-kind-group preset-specific ${setting.kind === 'specific' ? '' : 'hidden'}`},
+				wrapInDiv({innerText: 'At'}),
+				wrapInDiv({className: 'select-wrapper'}, presetHourSelect),
+				wrapInDiv({innerText: ':'}),
+				wrapInDiv({className: 'select-wrapper'}, presetMinuteSelect)
+			);
+
+			presetKind.addEventListener('change', e => {
+				relativeControls.classList.toggle('hidden', e.target.value !== 'relative');
+				specificControls.classList.toggle('hidden', e.target.value !== 'specific');
+				save(e);
+			});
 			relativeAmount.addEventListener('change', save);
 			relativeAmount.addEventListener('input', save);
 			relativeUnit.addEventListener('change', save);
-			controls.append(wrapInDiv({innerText: 'In'}), relativeAmount, wrapInDiv({className: 'select-wrapper'}, relativeUnit));
+			presetHourSelect.addEventListener('change', save);
+			presetMinuteSelect.addEventListener('change', save);
+			controls.append(
+				wrapInDiv({innerText: 'Type'}),
+				wrapInDiv({className: 'select-wrapper'}, presetKind),
+				relativeControls,
+				specificControls
+			);
 		} else if (choice === 'startup') {
 			controls.append(wrapInDiv({innerText: 'Uses browser launch'}));
 		} else if (choice === 'in-an-hour') {
@@ -252,12 +347,47 @@ function renderTimeOptions(storage) {
 			customTime.querySelectorAll('select').forEach(s => s.addEventListener('change', save));
 			controls.append(wrapInDiv({className: 'select-wrapper'}, anchor), customTime);
 		}
+		var selectedIcon = normalizePresetIconKey(setting.icon || choice);
+		var iconValue = Object.assign(document.createElement('input'), {type: 'hidden', className: 'preset-icon-value', value: selectedIcon});
+		var iconDropdown = wrapInDiv({className: 'preset-icon-dropdown'});
+		var selectedIconPreview = Object.assign(document.createElement('img'), {className: 'preset-icon-preview selected', alt: 'Selected icon'});
+		setPresetIconPreview(selectedIconPreview, selectedIcon);
+		var iconTrigger = Object.assign(document.createElement('button'), {type: 'button', className: 'preset-icon-trigger'});
+		iconTrigger.append(selectedIconPreview, wrapInDiv({className: 'preset-icon-caret', innerText: '▾'}));
+		var iconPicker = wrapInDiv({className: 'preset-icon-picker'});
+		iconTrigger.addEventListener('click', e => {
+			e.stopPropagation();
+			document.querySelectorAll('.preset-icon-dropdown.open').forEach(d => {if (d !== iconDropdown) d.classList.remove('open')});
+			iconDropdown.classList.toggle('open');
+		});
+		PRESET_ICON_OPTIONS_LOCAL.forEach(iconOption => {
+			var iconBtn = Object.assign(document.createElement('button'), {
+				type: 'button',
+				className: `preset-icon-option ${iconOption.value === selectedIcon ? 'active' : ''}`,
+			});
+			iconBtn.setAttribute('data-icon', iconOption.value);
+			iconBtn.setAttribute('title', iconOption.label);
+			iconBtn.setAttribute('aria-label', iconOption.label);
+			var iconImg = Object.assign(document.createElement('img'), {className: 'preset-icon-preview', alt: iconOption.label});
+			setPresetIconPreview(iconImg, iconOption.value);
+			iconBtn.append(iconImg);
+			iconBtn.addEventListener('click', e => {
+				iconPicker.querySelectorAll('.preset-icon-option').forEach(btn => btn.classList.remove('active'));
+				iconBtn.classList.add('active');
+				iconValue.value = iconOption.value;
+				setPresetIconPreview(selectedIconPreview, iconOption.value);
+				iconDropdown.classList.remove('open');
+				save(e);
+			});
+			iconPicker.append(iconBtn);
+		});
+		iconDropdown.append(iconTrigger, iconPicker);
+		controls.append(iconValue, iconDropdown);
 
 		var moveTop = Object.assign(document.createElement('button'), {type: 'button', className: 'order-btn top', innerText: 'Top', disabled: index === 0});
 		var moveUp = Object.assign(document.createElement('button'), {type: 'button', className: 'order-btn up', innerText: 'Up', disabled: index === 0});
 		var moveDown = Object.assign(document.createElement('button'), {type: 'button', className: 'order-btn down', innerText: 'Down', disabled: index === order.length - 1});
 		var moveBottom = Object.assign(document.createElement('button'), {type: 'button', className: 'order-btn bottom', innerText: 'Bottom', disabled: index === order.length - 1});
-		var remove = Object.assign(document.createElement('button'), {type: 'button', className: 'order-btn delete', innerText: 'Delete'});
 		moveTop.addEventListener('click', async _ => {
 			if (!row.previousElementSibling) return;
 			row.parentNode.prepend(row);
@@ -284,19 +414,44 @@ function renderTimeOptions(storage) {
 			updateTimeOptionButtons();
 			await save();
 		});
-		remove.addEventListener('click', async _ => {
-			var key = row.getAttribute('data-choice');
-			var contextOption = key ? document.querySelector(`#contextMenu input#${key}`) : null;
-			if (contextOption) contextOption.checked = false;
-			row.remove();
-			updateTimeOptionButtons();
-			await save();
-		});
-		var orderBtns = wrapInDiv({className: 'order-buttons'}, moveTop, moveUp, moveDown, moveBottom, remove);
+		var actionBtn;
+		if (isBuiltIn) {
+			actionBtn = Object.assign(document.createElement('button'), {
+				type: 'button',
+				className: 'order-btn toggle-hide',
+				innerText: isHiddenPreset ? 'Restore' : 'Hide'
+			});
+			actionBtn.addEventListener('click', async _ => {
+				var key = row.getAttribute('data-choice');
+				var nextHidden = row.getAttribute('data-hidden') !== '1';
+				row.setAttribute('data-hidden', nextHidden ? '1' : '0');
+				row.classList.toggle('is-hidden-preset', nextHidden);
+				actionBtn.innerText = nextHidden ? 'Restore' : 'Hide';
+				var contextOption = key ? document.querySelector(`#contextMenu input#${key}`) : null;
+				if (contextOption && nextHidden) contextOption.checked = false;
+				syncContextMenuPresetAvailability();
+				await save();
+			});
+		} else {
+			actionBtn = Object.assign(document.createElement('button'), {
+				type: 'button',
+				className: 'order-btn delete',
+				innerText: 'Delete'
+			});
+			actionBtn.addEventListener('click', async _ => {
+				row.remove();
+				updateTimeOptionButtons();
+				syncContextMenuPresetAvailability();
+				await save();
+			});
+		}
+		var orderBtns = wrapInDiv({className: 'order-buttons'}, moveTop, moveUp, moveDown, moveBottom, actionBtn);
 		row.append(wrapInDiv({className: 'time-option-main'}, title, controls), orderBtns);
 		list.append(row);
 	});
+	refreshPresetIconPreviews();
 	updateTimeOptionButtons();
+	syncContextMenuPresetAvailability();
 }
 
 function updateTimeOptionButtons() {
@@ -313,6 +468,19 @@ function updateTimeOptionButtons() {
 	});
 }
 
+function syncContextMenuPresetAvailability() {
+	var hidden = new Set(
+		Array.from(document.querySelectorAll('#time-options-list .time-option-row[data-hidden="1"]'))
+			.map(r => r.getAttribute('data-choice'))
+			.filter(key => key && isBuiltInChoice(key))
+	);
+	document.querySelectorAll('#contextMenu input').forEach(input => {
+		var isDisabled = hidden.has(input.id);
+		input.disabled = isDisabled;
+		if (isDisabled) input.checked = false;
+	});
+}
+
 function collectTimeOptionSettings(fallbackChoiceSettings = {}) {
 	var rows = Array.from(document.querySelectorAll('#time-options-list .time-option-row'));
 	var choiceOrder = rows.map(r => r.getAttribute('data-choice')).filter(Boolean);
@@ -320,33 +488,45 @@ function collectTimeOptionSettings(fallbackChoiceSettings = {}) {
 	rows.forEach(row => {
 		var key = row.getAttribute('data-choice');
 		if (!key) return;
+		var iconEl = row.querySelector('input.preset-icon-value');
+		var hidden = row.getAttribute('data-hidden') === '1';
 		if (!isBuiltInChoice(key)) {
 			var fallback = normalizeCustomPresetSetting(fallbackChoiceSettings[key]);
 			var labelEl = row.querySelector('input.preset-label');
 			var amountEl = row.querySelector('input.relative-amount');
 			var unitEl = row.querySelector('select.relative-unit');
+			var kindEl = row.querySelector('select.preset-kind');
+			var specificHourEl = row.querySelector('select.preset-specific-hour');
+			var specificMinuteEl = row.querySelector('select.preset-specific-minute');
+			var fallbackSpecificTime = normalizeTime(fallback.specificTime, [15, 0]);
 			choiceSettings[key] = normalizeCustomPresetSetting({
-				kind: 'relative',
+				kind: kindEl ? kindEl.value : fallback.kind,
 				label: labelEl ? labelEl.value : fallback.label,
 				amount: parseInt(amountEl ? amountEl.value : fallback.amount),
 				unit: unitEl ? unitEl.value : fallback.unit,
+				specificTime: [
+					parseInt(specificHourEl ? specificHourEl.value : fallbackSpecificTime[0]),
+					parseInt(specificMinuteEl ? specificMinuteEl.value : fallbackSpecificTime[1])
+				],
+				icon: iconEl ? iconEl.value : fallback.icon,
+				hidden,
 			});
 			return;
 		}
 		if (key === 'startup') {
-			choiceSettings[key] = {anchor: 'now'};
+			choiceSettings[key] = {anchor: 'now', icon: iconEl ? iconEl.value : key, hidden};
 			return;
 		}
 		if (key === 'in-an-hour') {
 			var minutesEl = row.querySelector('input.minutes');
 			var minutes = parseInt(minutesEl ? minutesEl.value : (fallbackChoiceSettings[key] ? fallbackChoiceSettings[key].minutes : 60));
-			choiceSettings[key] = {anchor: 'now', minutes: isNaN(minutes) ? 60 : Math.max(5, minutes)};
+			choiceSettings[key] = {anchor: 'now', minutes: isNaN(minutes) ? 60 : Math.max(5, minutes), icon: iconEl ? iconEl.value : key, hidden};
 			return;
 		}
 		var anchorEl = row.querySelector('select.choice-anchor');
 		var fallbackPreset = getChoiceSetting(fallbackChoiceSettings[key], key);
 		var anchor = anchorEl ? anchorEl.value : (fallbackPreset.anchor || 'morning');
-		choiceSettings[key] = {anchor};
+		choiceSettings[key] = {anchor, icon: iconEl ? iconEl.value : (fallbackPreset.icon || key), hidden};
 		if (anchor === 'custom') {
 			var hourEl = row.querySelector('select.custom-hour');
 			var minuteEl = row.querySelector('select.custom-minute');
@@ -362,13 +542,17 @@ function collectTimeOptionSettings(fallbackChoiceSettings = {}) {
 
 async function addCustomPreset() {
 	try {
-		var existing = upgradeSettings(await getOptions() || {});
+		var writeVersion = beginSettingsWrite();
+		var stored = await getOptions();
+		var existing = upgradeSettings((stored && typeof stored === 'object' && !Array.isArray(stored)) ? stored : {});
 		var id = createCustomPresetId(existing.choiceOrder || []);
 		existing.choiceOrder = normalizeChoiceOrder((existing.choiceOrder || []).concat(id), false);
 		existing.choiceSettings = Object.assign({}, existing.choiceSettings || {}, {
 			[id]: normalizeCustomPresetSetting({label: 'New Preset', amount: 2, unit: 'day'})
 		});
+		if (!isCurrentSettingsWrite(writeVersion)) return;
 		await saveOptions(existing);
+		if (!isCurrentSettingsWrite(writeVersion)) return;
 		renderTimeOptions(existing);
 		showSaveToast('Preset added');
 	} catch (err) {
@@ -377,29 +561,42 @@ async function addCustomPreset() {
 }
 
 async function resetPresetSettings() {
-	if (!confirm('Reset all preset options to defaults?')) return;
-	var existing = upgradeSettings(await getOptions() || {});
-	existing.choiceOrder = cloneChoiceOrderDefaults();
-	existing.choiceSettings = cloneChoiceSettingsDefaults();
-	await saveOptions(existing);
-	renderTimeOptions(existing);
-	showSaveToast('Presets reset');
+	try {
+		var writeVersion = beginSettingsWrite();
+		var stored = await getOptions();
+		var existing = upgradeSettings((stored && typeof stored === 'object' && !Array.isArray(stored)) ? stored : {});
+		existing.choiceOrder = cloneChoiceOrderDefaults();
+		existing.choiceSettings = cloneChoiceSettingsDefaults();
+		if (!isCurrentSettingsWrite(writeVersion)) return;
+		await saveOptions(existing);
+		if (!isCurrentSettingsWrite(writeVersion)) return;
+		updateFormValues(existing);
+		showSaveToast('Presets reset');
+	} catch (err) {
+		console.error('Unable to reset presets', err);
+		alert('Unable to reset presets. Check extension console for details.');
+	}
 }
 
 async function getOptionsFromForm() {
-	var existing = upgradeSettings(await getOptions() || {});
+	var stored = await getOptions();
+	var existing = upgradeSettings((stored && typeof stored === 'object' && !Array.isArray(stored)) ? stored : {});
 	var options = Object.assign({}, existing);
 	document.querySelectorAll('select.direct').forEach(s => options[s.id] = isNaN(s.value) ? s.value : parseInt(s.value));
 	['morning', 'evening'].forEach(o => options[o] = [parseInt(document.getElementById(`${o}_h`).value), parseInt(document.getElementById(`${o}_m`).value)]);
 	options.contextMenu = Array.from(document.querySelectorAll('#contextMenu input:checked')).map(c => c.id);
 	var presetData = collectTimeOptionSettings(existing.choiceSettings || {});
-	options.choiceOrder = presetData.choiceOrder || [];
-	options.choiceSettings = presetData.choiceSettings || {};
+	// Safety: if rows exist but key extraction failed, keep existing order instead of wiping.
+	var hasRows = document.querySelectorAll('#time-options-list .time-option-row').length > 0;
+	options.choiceOrder = hasRows && (!presetData.choiceOrder || presetData.choiceOrder.length === 0) ? (existing.choiceOrder || []) : (presetData.choiceOrder || []);
+	options.choiceSettings = hasRows && (!presetData.choiceSettings || Object.keys(presetData.choiceSettings).length === 0) ? (existing.choiceSettings || {}) : (presetData.choiceSettings || {});
+	options.contextMenu = options.contextMenu.filter(key => !(options.choiceSettings[key] && options.choiceSettings[key].hidden));
 	return options;
 }
 
 async function save(e) {
 	try {
+		var writeVersion = beginSettingsWrite();
 		if (e && e.stopPropagation) e.stopPropagation();
 		if (e && e.target.id === 'history') {
 			var tabs = await getSnoozedTabs();
@@ -414,7 +611,9 @@ async function save(e) {
 			options.contextMenu = Array.from(document.querySelectorAll('#contextMenu input:checked')).map(c => c.id);
 			alert('You may select up to five choices.');
 		}
+		if (!isCurrentSettingsWrite(writeVersion)) return;
 		await saveOptions(options);
+		if (!isCurrentSettingsWrite(writeVersion)) return;
 		await setTheme();
 		await fetchHourFormat();
 		await changeIcons(options.icons);
@@ -480,8 +679,13 @@ async function updateKeyBindings() {
 
 async function resetSettings() {
 	if (!confirm('Are you sure you want to reset all settings? \nYou can\'t undo this.')) return;
+	var writeVersion = beginSettingsWrite();
 	var defaults = upgradeSettings(JSON.parse(JSON.stringify(DEFAULT_OPTIONS)));
+	defaults.choiceOrder = cloneChoiceOrderDefaults();
+	defaults.choiceSettings = cloneChoiceSettingsDefaults();
+	if (!isCurrentSettingsWrite(writeVersion)) return;
 	await saveOptions(defaults);
+	if (!isCurrentSettingsWrite(writeVersion)) return;
 	updateFormValues(defaults);
 	await setTheme();
 	showSaveToast('Settings reset');
@@ -503,6 +707,30 @@ async function exportTabs() {
 	document.body.appendChild(element);
 	element.click();
 	document.body.removeChild(element);
+}
+
+async function exportSettings() {
+	try {
+		var options = upgradeSettings(Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_OPTIONS)), await getOptions() || {}));
+		var now = dayjs();
+		var payload = {
+			schema: 'snoozz-settings-v1',
+			exportedAt: now.toISOString(),
+			version: chrome.runtime.getManifest().version,
+			settings: options
+		};
+		var element = document.createElement('a');
+		element.setAttribute('href', 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(payload, null, 2)));
+		element.setAttribute('download', `Snoozz_settings_${now.format('YYYY')}_${now.format('MM')}_${now.format('DD')}.json`);
+		element.style.display = 'none';
+		document.body.appendChild(element);
+		element.click();
+		document.body.removeChild(element);
+		showSaveToast('Settings exported');
+	} catch (err) {
+		console.error('Unable to export settings', err);
+		alert('Unable to export settings.');
+	}
 }
 
 async function importTabs(e) {
@@ -535,6 +763,42 @@ async function importTabs(e) {
 	} catch {
 		document.querySelector('body > .import-fail').classList.add('toast');
 		setTimeout(_ => document.querySelector('body > .import-fail').remove('toast'), 4000)
+	} finally {
+		if (e && e.target) e.target.value = '';
+	}
+}
+
+async function importSettings(e) {
+	try {
+		if (!e || !e.target || !e.target.files || !e.target.files[0]) return;
+		if (!confirm('Import settings from this file and replace your current settings?')) return;
+		var text = await e.target.files[0].text();
+		var parsed = JSON.parse(text);
+		var raw = (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.settings && typeof parsed.settings === 'object')
+			? parsed.settings
+			: parsed;
+		if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw false;
+
+		var imported = Object.assign({}, JSON.parse(JSON.stringify(DEFAULT_OPTIONS)), raw);
+		imported = upgradeSettings(imported);
+		imported.choiceOrder = normalizeChoiceOrder(imported.choiceOrder, false);
+		imported.choiceSettings = imported.choiceSettings || cloneChoiceSettingsDefaults();
+		if (Array.isArray(imported.contextMenu)) imported.contextMenu = imported.contextMenu.filter(key => CHOICE_ORDER_DEFAULT.includes(key)).slice(0, 5);
+
+		var writeVersion = beginSettingsWrite();
+		if (!isCurrentSettingsWrite(writeVersion)) return;
+		await saveOptions(imported);
+		if (!isCurrentSettingsWrite(writeVersion)) return;
+		await fetchHourFormat();
+		updateFormValues(imported);
+		await setTheme();
+		await changeIcons(imported.icons);
+		showSaveToast('Settings imported');
+	} catch (err) {
+		console.error('Unable to import settings', err);
+		alert('Unable to import settings from this file.');
+	} finally {
+		if (e && e.target) e.target.value = '';
 	}
 }
 

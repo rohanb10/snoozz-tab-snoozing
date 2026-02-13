@@ -16,7 +16,7 @@ async function getSnoozedTabs(ids) {
 }
 async function getOptions(keys) {
 	var p = await new Promise(r => chrome.storage.local.get('snoozedOptions', r));
-	if (!p.snoozedOptions) return [];
+	if (!p.snoozedOptions) return {};
 	if (!keys) return p.snoozedOptions;
 	if (typeof keys === 'string') return p.snoozedOptions[keys];
 	return Object.keys(p.snoozedOptions).filter(k => keys.includes(k)).reduce((o, k) => {o[k] = p.snoozedOptions[k];return o},{});
@@ -356,6 +356,8 @@ async function getChoices(which) {
 	var choiceSettings = config.choiceSettings || {};
 	var choiceConfig = key => getChoiceSetting(choiceSettings[key], key);
 	var choiceTime = key => getChoiceTime(choiceConfig(key), config);
+	var choiceIcon = key => getPresetIconKey(choiceConfig(key).icon || key);
+	var choiceHidden = key => !!choiceConfig(key).hidden;
 	var inAnHourMinutes = choiceConfig('in-an-hour').minutes;
 	var inAnHourTime = NOW.add(inAnHourMinutes, 'm');
 	var [todayMorningH, todayMorningM] = choiceTime('today-morning');
@@ -377,6 +379,8 @@ async function getChoices(which) {
 	var inAnHourLabel = formatRelativeMinutes(inAnHourMinutes);
 	var all = {
 		'startup': {
+			icon: choiceIcon('startup'),
+			hidden: choiceHidden('startup'),
 			label: 'On Next Startup',
 			repeatLabel: 'Every Browser Startup',
 			startUp: true,
@@ -388,6 +392,8 @@ async function getChoices(which) {
 			menuLabel: 'till next startup'
 		},
 		'in-an-hour': {
+			icon: choiceIcon('in-an-hour'),
+			hidden: choiceHidden('in-an-hour'),
 			label: `In ${inAnHourLabel}`,
 			repeatLabel: 'Every hour',
 			time: inAnHourTime,
@@ -398,6 +404,8 @@ async function getChoices(which) {
 			menuLabel: `for ${inAnHourLabel.toLowerCase()}`
 		},
 		'today-morning': {
+			icon: choiceIcon('today-morning'),
+			hidden: choiceHidden('today-morning'),
 			label: choiceConfig('today-morning').anchor === 'morning' ? 'This Morning' : 'Today',
 			repeatLabel: '',
 			time: todayMorningTime,
@@ -409,6 +417,8 @@ async function getChoices(which) {
 			repeatDisabled: true,
 		},
 		'today-evening': {
+			icon: choiceIcon('today-evening'),
+			hidden: choiceHidden('today-evening'),
 			label: choiceConfig('today-evening').anchor === 'evening' ? getEveningLabel(config.evening[0]) : 'Today',
 			repeatLabel: `Everyday, Now`,
 			time: todayEveningTime,
@@ -420,6 +430,8 @@ async function getChoices(which) {
 			disabled: todayEveningTime.valueOf() < dayjs(),
 		},
 		'tom-morning': {
+			icon: choiceIcon('tom-morning'),
+			hidden: choiceHidden('tom-morning'),
 			label: choiceConfig('tom-morning').anchor === 'morning' ? 'Tomorrow Morning' : 'Tomorrow',
 			repeatLabel: 'Every Morning',
 			time: tomorrowMorningTime,
@@ -430,6 +442,8 @@ async function getChoices(which) {
 			menuLabel: 'till tomorrow'
 		},
 		'tom-evening': {
+			icon: choiceIcon('tom-evening'),
+			hidden: choiceHidden('tom-evening'),
 			label: choiceConfig('tom-evening').anchor === 'evening' ? getEveningLabel(config.evening[0], 'tomorrow') : 'Tomorrow',
 			repeatLabel: choiceConfig('tom-evening').anchor === 'evening' ? getEveningLabel(config.evening[0], 'every') : 'Everyday',
 			time: tomorrowEveningTime,
@@ -440,6 +454,8 @@ async function getChoices(which) {
 			menuLabel: 'till tomorrow'
 		},
 		'weekend': {
+			icon: choiceIcon('weekend'),
+			hidden: choiceHidden('weekend'),
 			label: 'Saturday',
 			repeatLabel: 'Every Saturday',
 			time: weekendTime,
@@ -451,6 +467,8 @@ async function getChoices(which) {
 			// disabled: NOW.day() === 6,
 		},
 		'monday': {
+			icon: choiceIcon('monday'),
+			hidden: choiceHidden('monday'),
 			label: 'Next Monday',
 			repeatLabel: 'Every Monday',
 			time: nextMondayTime,
@@ -461,6 +479,8 @@ async function getChoices(which) {
 			menuLabel: 'till next Monday'
 		},
 		'week': {
+			icon: choiceIcon('week'),
+			hidden: choiceHidden('week'),
 			label: 'Next Week',
 			repeatLabel: 'Every ' + NOW.format('dddd'),
 			time: nextWeekTime,
@@ -473,6 +493,8 @@ async function getChoices(which) {
 			// repeatDisabled: NOW.day() === 1 || NOW.day() === 6,
 		},
 		'month': {
+			icon: choiceIcon('month'),
+			hidden: choiceHidden('month'),
 			label: 'Next Month',
 			repeatLabel: 'Every Month',
 			time: nextMonthTime,
@@ -486,23 +508,33 @@ async function getChoices(which) {
 	Object.entries(choiceSettings).forEach(([key, raw]) => {
 		if (all[key] || !isCustomPreset(key)) return;
 		var preset = normalizeCustomPresetSetting(raw);
-		var time = NOW.add(preset.amount, preset.unit);
+		var time = preset.kind === 'specific'
+			? NOW.startOf('d').hour(preset.specificTime[0]).minute(preset.specificTime[1])
+			: NOW.add(preset.amount, preset.unit);
+		if (preset.kind === 'specific' && time.valueOf() <= NOW.valueOf()) time = time.add(1, 'd');
 		all[key] = {
 			label: preset.label,
+			icon: preset.icon,
+			hidden: !!preset.hidden,
 			repeatLabel: '',
 			time,
 			timeString: time.dayOfYear() === NOW.dayOfYear() && time.year() === NOW.year() ? 'Today' : time.format('ddd, D MMM'),
 			repeatTime: '',
 			repeatTimeString: '',
-			menuLabel: `for ${preset.amount} ${preset.unit}${preset.amount === 1 ? '' : 's'}`,
+			menuLabel: preset.kind === 'specific'
+				? `till ${time.format(getHourFormat(time.minute() !== 0))}`
+				: `for ${preset.amount} ${preset.unit}${preset.amount === 1 ? '' : 's'}`,
 			repeatDisabled: true,
 		};
+	});
+	Object.values(all).forEach(choice => {
+		if (choice.hidden) choice.disabled = true;
 	});
 	var order = normalizeChoiceOrder(config.choiceOrder, false);
 	if (!Array.isArray(config.choiceOrder)) order = cloneChoiceOrderDefaults();
 	var ordered = {};
 	order.forEach(key => {
-		if (all[key]) ordered[key] = all[key];
+		if (all[key] && !all[key].hidden) ordered[key] = all[key];
 	});
 	return which && all[which] ? all[which] : ordered;
 }
@@ -627,17 +659,35 @@ var SIZES = {
 const CHOICE_ORDER_DEFAULT = ['startup', 'in-an-hour', 'today-morning', 'today-evening', 'tom-morning', 'tom-evening', 'weekend', 'monday', 'week', 'month'];
 const CUSTOM_PRESET_PREFIX = 'custom-';
 const RELATIVE_PRESET_UNITS = ['minute', 'hour', 'day', 'week', 'month', 'year'];
+const PRESET_ICON_OPTIONS = [
+	{value: 'custom', label: 'Custom'},
+	{value: 'in-an-hour', label: 'In One Hour'},
+	{value: 'today-morning', label: 'This Morning'},
+	{value: 'today-evening', label: 'This Evening'},
+	{value: 'tom-morning', label: 'Tomorrow Morning'},
+	{value: 'tom-evening', label: 'Tomorrow Evening'},
+	{value: 'weekend', label: 'Weekend'},
+	{value: 'monday', label: 'Next Monday'},
+	{value: 'week', label: 'Next Week'},
+	{value: 'month', label: 'Next Month'},
+	{value: 'startup', label: 'Startup'},
+	{value: 'window', label: 'Window'},
+	{value: 'selection', label: 'Selection'},
+	{value: 'nap-room', label: 'Nap Room'},
+];
+const PRESET_ICON_DEFAULT = 'custom';
+const PRESET_ICON_KEYS = PRESET_ICON_OPTIONS.map(o => o.value);
 const CHOICE_SETTINGS_DEFAULT = {
-	'startup': {anchor: 'now'},
-	'in-an-hour': {anchor: 'now', minutes: 60},
-	'today-morning': {anchor: 'morning'},
-	'today-evening': {anchor: 'evening'},
-	'tom-morning': {anchor: 'morning'},
-	'tom-evening': {anchor: 'evening'},
-	'weekend': {anchor: 'morning'},
-	'monday': {anchor: 'morning'},
-	'week': {anchor: 'morning'},
-	'month': {anchor: 'morning'},
+	'startup': {anchor: 'now', icon: 'startup', hidden: false},
+	'in-an-hour': {anchor: 'now', minutes: 60, icon: 'in-an-hour', hidden: false},
+	'today-morning': {anchor: 'morning', icon: 'today-morning', hidden: false},
+	'today-evening': {anchor: 'evening', icon: 'today-evening', hidden: false},
+	'tom-morning': {anchor: 'morning', icon: 'tom-morning', hidden: false},
+	'tom-evening': {anchor: 'evening', icon: 'tom-evening', hidden: false},
+	'weekend': {anchor: 'morning', icon: 'weekend', hidden: false},
+	'monday': {anchor: 'morning', icon: 'monday', hidden: false},
+	'week': {anchor: 'morning', icon: 'week', hidden: false},
+	'month': {anchor: 'morning', icon: 'month', hidden: false},
 };
 
 var cloneChoiceSettingsDefaults = _ => JSON.parse(JSON.stringify(CHOICE_SETTINGS_DEFAULT));
@@ -663,14 +713,26 @@ var normalizeChoiceOrder = (order, includeDefaults = false) => {
 	return order;
 }
 
+var getPresetIconKey = icon => PRESET_ICON_KEYS.includes(icon) ? icon : PRESET_ICON_DEFAULT;
+
 var normalizeCustomPresetSetting = setting => {
-	var s = Object.assign({kind: 'relative', label: 'Custom Preset', amount: 2, unit: 'day'}, setting || {});
+	var s = Object.assign({kind: 'relative', label: 'Custom Preset', amount: 2, unit: 'day', specificTime: [15, 0], icon: PRESET_ICON_DEFAULT, hidden: false}, setting || {});
+	if (!['relative', 'specific'].includes(s.kind)) s.kind = 'relative';
 	var amount = parseInt(s.amount);
 	s.amount = isNaN(amount) ? 1 : Math.max(1, amount);
 	if (!RELATIVE_PRESET_UNITS.includes(s.unit)) s.unit = 'day';
+	s.specificTime = normalizeTime(s.specificTime || s.customTime, [15, 0]);
 	s.label = (s.label || '').toString().trim();
-	if (!s.label.length) s.label = `In ${s.amount} ${s.unit}${s.amount === 1 ? '' : 's'}`;
-	s.kind = 'relative';
+	if (!s.label.length) {
+		if (s.kind === 'specific') {
+			var t = dayjs().startOf('d').hour(s.specificTime[0]).minute(s.specificTime[1]);
+			s.label = `At ${t.format(getHourFormat(s.specificTime[1] !== 0))}`;
+		} else {
+			s.label = `In ${s.amount} ${s.unit}${s.amount === 1 ? '' : 's'}`;
+		}
+	}
+	s.icon = getPresetIconKey(s.icon);
+	s.hidden = !!s.hidden;
 	return s;
 }
 
@@ -679,6 +741,8 @@ var getChoiceSetting = (setting, key) => {
 	var defaults = CHOICE_SETTINGS_DEFAULT[key] || {};
 	var merged = Object.assign({}, defaults, setting || {});
 	if (!['morning', 'evening', 'now', 'custom'].includes(merged.anchor)) merged.anchor = defaults.anchor || 'morning';
+	merged.icon = getPresetIconKey(merged.icon || key);
+	merged.hidden = !!merged.hidden;
 	if (key === 'in-an-hour') {
 		var minutes = parseInt(merged.minutes);
 		merged.minutes = isNaN(minutes) ? 60 : Math.max(5, minutes);
@@ -714,9 +778,11 @@ const DEFAULT_OPTIONS = {
 	icons: 'human',
 	theme: 'light',
 	notifications: 'on',
+	warnWindowSnooze: 'off',
+	autoClosePopup: 'on',
 	history: 30,
 	badge: 'today',
-	closeDelay: 1000,
+	closeDelay: 0,
 	napCollapsed: [],
 	weekStart: 0,
 	choiceOrder: cloneChoiceOrderDefaults(),
@@ -803,7 +869,10 @@ var upgradeSettings = settings => {
 	}
 	settings.choiceSettings = choiceSettings;
 	settings.choiceOrder = Array.isArray(settings.choiceOrder) ? normalizeChoiceOrder(settings.choiceOrder, false) : cloneChoiceOrderDefaults();
-	if (settings.contextMenu) settings.contextMenu = settings.contextMenu.filter(key => CHOICE_ORDER_DEFAULT.includes(key));
+	if (!['on', 'off'].includes(settings.warnWindowSnooze)) settings.warnWindowSnooze = 'off';
+	if (!['on', 'off'].includes(settings.autoClosePopup)) settings.autoClosePopup = 'on';
+	if (settings.closeDelay === 1) settings.closeDelay = 0;
+	if (settings.contextMenu) settings.contextMenu = settings.contextMenu.filter(key => CHOICE_ORDER_DEFAULT.includes(key) && !(choiceSettings[key] && choiceSettings[key].hidden));
 	if (settings.popup) delete settings.popup;
 	if (settings.timeOfDay) delete settings.timeOfDay;
 	if (settings.polling) delete settings.polling;

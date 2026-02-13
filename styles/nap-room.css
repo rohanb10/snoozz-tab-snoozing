@@ -82,6 +82,10 @@ body.dark .expando img, body.dark .edit-details-overlay .form-group.url-group .i
 	text-decoration: underline;
 	color: var(--color);
 }
+.time-action.confirming {
+	color: #DF4E76;
+	text-decoration: underline;
+}
 .time-action:focus-visible {
 	outline: none;
 	border-color: #DF4E76;

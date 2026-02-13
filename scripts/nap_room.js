@@ -1,8 +1,53 @@
 const TIME_GROUPS = ['Recurring', 'Next Startup', 'Today', 'Tomorrow', 'This Week', 'Next Week', 'Later', 'History'];
 var HISTORY = -1, CACHED_TABS = [], ticktock, observer, iconTheme;
+
+function resetTimeActionConfirmation(actionEl) {
+	if (!actionEl) return;
+	if (actionEl._confirmTimer) clearTimeout(actionEl._confirmTimer);
+	actionEl._confirmTimer = null;
+	actionEl.classList.remove('confirming');
+	actionEl.removeAttribute('data-confirming');
+	var defaultText = actionEl.getAttribute('data-default-text');
+	if (defaultText) actionEl.innerText = defaultText;
+}
+
+function requestTimeActionConfirmation(actionEl, label = 'Click again to clear') {
+	if (!actionEl) return false;
+	if (actionEl.getAttribute('data-confirming') === '1') {
+		resetTimeActionConfirmation(actionEl);
+		return true;
+	}
+	if (!actionEl.getAttribute('data-default-text')) actionEl.setAttribute('data-default-text', actionEl.innerText || '');
+	actionEl.setAttribute('data-confirming', '1');
+	actionEl.classList.add('confirming');
+	actionEl.innerText = label;
+	if (actionEl._confirmTimer) clearTimeout(actionEl._confirmTimer);
+	actionEl._confirmTimer = setTimeout(_ => resetTimeActionConfirmation(actionEl), 3000);
+	return false;
+}
+
+async function triggerTimeAction(actionEl) {
+	if (!actionEl || actionEl.classList.contains('hidden')) return;
+	var group = actionEl.closest('.time-group');
+	if (!group) return;
+	var tID = group.id;
+	var ids = Array.from(group.querySelectorAll('.tab')).map(t => t.id).filter(Boolean);
+	if (tID === 'history' && ids.length === 0) ids = (CACHED_TABS || []).filter(t => t && t.opened).map(t => t.id).filter(Boolean);
+	if (tID === 'history') {
+		if (ids.length > 1 && !requestTimeActionConfirmation(actionEl, 'Click again to clear')) return;
+		resetTimeActionConfirmation(actionEl);
+		return await removeTabsFromHistory(ids, false);
+	}
+	else await wakeUpTabsAbruptly(ids);
+}
+
 async function init() {
 	document.querySelector('.settings').onkeyup = e => {if (e.keyCode === 13) openExtensionTab('/html/settings.html')}
 	document.querySelector('.settings').addEventListener('click', _ => openExtensionTab('/html/settings.html'), {once:true})
+	var historyLink = document.getElementById('historyHref');
+	if (historyLink) {
+		historyLink.setAttribute('href', chrome.runtime.getURL('/html/settings.html?highlight=history'));
+	}
 	showIconOnScroll();
 	setupClock();
 
@@ -115,21 +160,25 @@ function buildTimeGroups() {
 		var timeGroup = Object.assign(document.createElement('div'), {className: 'time-group', id: tID});
 		var header = Object.assign(document.createElement('div'), {className: 'flex time-header'});
 		var expando = Object.assign(document.createElement('img'), {className: 'expanded', src: '../icons/collapse.png'});
-		var name = Object.assign(document.createElement('h2'), {className: 'time-name', innerText: t, style: `border-color:${colorList[i]}`});
-		var timeAction = Object.assign(document.createElement('div'), {
+		var name = Object.assign(document.createElement('h2'), {className: 'time-name', innerText: t});
+		if (colorList[i]) name.style.borderColor = colorList[i];
+		var timeAction = Object.assign(document.createElement('button'), {
+			type: 'button',
 			className: `time-action`,
 			tabIndex: 0,
 			innerText: tID === 'history' ? 'clear history' : 'wake up all'
 		});
-		timeAction.onclick = async _ => {
-			var ids = Array.from(document.querySelectorAll(`#${tID} .tab`)).map(t =>t.id);
-			tID === 'history' ? await removeTabsFromHistory(ids) : await wakeUpTabsAbruptly(ids);
-		}
-		timeAction.onkeyup = async e => {
-			if (e.keyCode !== 13) return;
-			var ids = Array.from(document.querySelectorAll(`#${tID} .tab`)).map(t =>t.id);
-			tID === 'history' ? await removeTabsFromHistory(ids) : await wakeUpTabsAbruptly(ids);
-		}
+			timeAction.addEventListener('click', async e => {
+				e.preventDefault();
+				e.stopPropagation();
+				await triggerTimeAction(timeAction);
+		});
+			timeAction.addEventListener('keyup', async e => {
+				if (e.keyCode !== 13 && e.key !== 'Enter') return;
+				e.preventDefault();
+				e.stopPropagation();
+				await triggerTimeAction(timeAction);
+			});
 		header.append(wrapInDiv('flex', name, wrapInDiv('expando', expando)), timeAction);
 		timeGroup.append(header);
 		container.append(timeGroup);
@@ -534,7 +583,6 @@ async function wakeUpTabsAbruptly(ids) {
 }
 
 async function sendTabsToHistory(ids) {
-	console.log('hi');
 	if (!ids) return;
 	CACHED_TABS.filter(t => ids.includes(t.id)).forEach(t => {
 		['startUp', 'paused'].forEach(prop => delete t[prop]);
@@ -546,13 +594,26 @@ async function sendTabsToHistory(ids) {
 	updateTimeGroups();
 }
 
-async function removeTabsFromHistory(ids) {
-	if (!ids || (ids.length > 1 && !confirm('Are you sure you want to remove multiple tabs? \nYou can\'t undo this.'))) return;
-	var tabs = CACHED_TABS;
-	tabs = tabs.filter(t => !ids.includes(t.id));
-	chrome.runtime.sendMessage({logOptions: ['delete', ids]});
+async function removeTabsFromHistory(ids, requireConfirm = true) {
+	var idSet = new Set((ids || []).map(id => id !== undefined && id !== null ? id.toString() : '').filter(Boolean));
+	var tabs = Array.isArray(CACHED_TABS) ? CACHED_TABS.slice() : [];
+	if (!idSet.size) tabs.filter(t => t && t.opened).forEach(t => idSet.add((t.id || '').toString()));
+	if (requireConfirm && idSet.size > 1 && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+		if (!window.confirm('Are you sure you want to remove multiple tabs? \nYou can\'t undo this.')) return;
+	}
+	if (!tabs.length) {
+		tabs = await getSnoozedTabs();
+		if (!Array.isArray(tabs)) tabs = [];
+	}
+	if (!idSet.size) tabs.filter(t => t && t.opened).forEach(t => idSet.add((t.id || '').toString()));
+	if (!idSet.size) return;
+	var targets = tabs.filter(t => t && idSet.has((t.id || '').toString()));
+	if (!targets.length) return;
+	tabs = tabs.filter(t => t && !idSet.has((t.id || '').toString()));
+	chrome.runtime.sendMessage({logOptions: ['delete', Array.from(idSet)]});
 	await saveTabs(tabs);
-	updateTimeGroups();
+	CACHED_TABS = tabs;
+	updateTabs();
 }
 
 async function checkForUpdates() {

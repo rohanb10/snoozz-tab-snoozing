@@ -4,8 +4,8 @@ chrome.runtime.onMessage.addListener(async msg => {
 	if (msg.close) setTimeout(_ => {
 		if (msg.tabId) chrome.tabs.remove(msg.tabId);
 		if (msg.windowId) chrome.windows.remove(msg.windowId);
-		chrome.runtime.sendMessage({closePopup: true});
-	}, msg.delay || 2000);
+		if (msg.closePopup !== false) chrome.runtime.sendMessage({closePopup: true});
+	}, (msg.delay ?? 2000));
 });
 chrome.storage.onChanged.addListener(async changes => {
 	if (changes.snoozedOptions) {
